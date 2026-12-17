@@ -152,6 +152,10 @@ export class ReviewNavigation {
 			active.folderManager.setFileViewedContext();
 			return;
 		}
+		await this.markViewedAndOpenNext(active);
+	}
+
+	private async markViewedAndOpenNext(active: ActiveReviewFile): Promise<void> {
 		const nodes = await this.requireNodes(active);
 		const next = findUnviewed(nodes, active.pullRequest, active.fileName, 1);
 		const mark = active.pullRequest.markFiles([active.fileName], true, 'viewed').then(() => active.folderManager.setFileViewedContext());
@@ -189,6 +193,10 @@ export class ReviewNavigation {
 			return;
 		}
 		if (inDiff && before && after !== undefined && (direction === 1 ? after > before.active.line : after < before.active.line)) {
+			return;
+		}
+		if (direction === 1 && !isViewed(active.pullRequest, active.fileName)) {
+			await this.markViewedAndOpenNext(active);
 			return;
 		}
 		const nodes = await this.requireNodes(active);
