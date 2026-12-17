@@ -48,6 +48,10 @@ export class ReviewsManager extends Disposable {
 		this._register(this._prsTreeDataProvider);
 	}
 
+	get prFileChangesProvider(): PullRequestChangesTreeDataProvider {
+		return this._prFileChangesProvider;
+	}
+
 	get reviewManagers(): ReviewManager[] {
 		return this._reviewManagers;
 	}

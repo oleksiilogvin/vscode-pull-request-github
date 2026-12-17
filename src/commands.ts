@@ -47,6 +47,7 @@ import { PullRequestsTreeDataProvider } from './view/prsTreeDataProvider';
 import { PrsTreeModel } from './view/prsTreeModel';
 import { ReviewCommentController } from './view/reviewCommentController';
 import { ReviewManager } from './view/reviewManager';
+import { ReviewNavigation } from './view/reviewNavigation';
 import { ReviewsManager } from './view/reviewsManager';
 import { CategoryTreeNode } from './view/treeNodes/categoryNode';
 import { CommitNode } from './view/treeNodes/commitNode';
@@ -1902,6 +1903,20 @@ ${contents}
 				vscode.window.showErrorMessage(`Marked file as not viewed failed: ${e}`);
 			}
 		}),
+	);
+
+	const reviewNavigation = new ReviewNavigation(reposManager, reviewsManager.prFileChangesProvider, tree);
+	const navigate = (run: () => Promise<void>) => async () => {
+		try {
+			await run();
+		} catch (e) {
+			vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+		}
+	};
+	context.subscriptions.push(
+		vscode.commands.registerCommand('pr.toggleViewedAndOpenNext', navigate(() => reviewNavigation.toggleViewed())),
+		vscode.commands.registerCommand('pr.openNextUnviewedFile', navigate(() => reviewNavigation.openUnviewed(1))),
+		vscode.commands.registerCommand('pr.openPreviousUnviewedFile', navigate(() => reviewNavigation.openUnviewed(-1))),
 	);
 
 	context.subscriptions.push(

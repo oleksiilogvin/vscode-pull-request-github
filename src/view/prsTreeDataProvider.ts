@@ -436,7 +436,7 @@ export class PullRequestsTreeDataProvider extends Disposable implements vscode.T
 	/**
 	 * Find a PR node in the tree structure
 	 */
-	private async findPRNode(pullRequest: PullRequestModel): Promise<PRNode | undefined> {
+	public async findPRNode(pullRequest: PullRequestModel): Promise<PRNode | undefined> {
 		if (this._children.length === 0) {
 			await this.getChildren();
 		}

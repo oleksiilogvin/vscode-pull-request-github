@@ -1,0 +1,175 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import * as vscode from 'vscode';
+import { PullRequestChangesTreeDataProvider } from './prChangesTreeDataProvider';
+import { PullRequestsTreeDataProvider } from './prsTreeDataProvider';
+import { FileChangeNode } from './treeNodes/fileChangeNode';
+import { TreeNode } from './treeNodes/treeNode';
+import { ViewedState } from '../common/comment';
+import { fromPRUri, fromReviewUri, Schemes } from '../common/uri';
+import { FolderRepositoryManager } from '../github/folderRepositoryManager';
+import { PullRequestModel } from '../github/pullRequestModel';
+import { RepositoriesManager } from '../github/repositoriesManager';
+
+interface ActiveReviewFile {
+	folderManager: FolderRepositoryManager;
+	pullRequest: PullRequestModel;
+	fileName: string;
+}
+
+function activeUri(): vscode.Uri | undefined {
+	const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+	if (input instanceof vscode.TabInputTextDiff) {
+		return input.modified;
+	}
+	if (input instanceof vscode.TabInputText) {
+		return input.uri;
+	}
+	return vscode.window.activeTextEditor?.document.uri;
+}
+
+function managerForPath(reposManager: RepositoriesManager, path: string): FolderRepositoryManager | undefined {
+	return reposManager.folderManagers
+		.filter(manager => path.startsWith(`${manager.repository.rootUri.path.replace(/\/$/, '')}/`))
+		.sort((a, b) => b.repository.rootUri.path.length - a.repository.rootUri.path.length)[0];
+}
+
+function relativePath(folderManager: FolderRepositoryManager, path: string): string {
+	return path.substring(folderManager.repository.rootUri.path.replace(/\/$/, '').length + 1);
+}
+
+function activeReviewFile(reposManager: RepositoriesManager): ActiveReviewFile | undefined {
+	const uri = activeUri();
+	if (!uri) {
+		return undefined;
+	}
+	if (uri.scheme === Schemes.Pr) {
+		const params = fromPRUri(uri);
+		const folderManager = managerForPath(reposManager, uri.path);
+		if (!params || !folderManager) {
+			return undefined;
+		}
+		const repository = folderManager.gitHubRepositories.find(repo => repo.remote.remoteName === params.remoteName);
+		const pullRequest = repository?.getExistingPullRequestModel(Number(params.prNumber));
+		return pullRequest ? { folderManager, pullRequest, fileName: params.fileName } : undefined;
+	}
+	let path = uri.path;
+	if (uri.scheme === Schemes.Review) {
+		const params = fromReviewUri(uri.query);
+		if (params.path && params.rootPath) {
+			path = params.path.startsWith('/') ? params.path : `${params.rootPath}/${params.path}`;
+		}
+	} else if (uri.scheme !== Schemes.File) {
+		return undefined;
+	}
+	const folderManager = managerForPath(reposManager, path);
+	const pullRequest = folderManager?.activePullRequest;
+	return folderManager && pullRequest ? { folderManager, pullRequest, fileName: relativePath(folderManager, path) } : undefined;
+}
+
+function fileNodesInViewOrder(node: TreeNode | undefined, out: FileChangeNode[] = []): FileChangeNode[] {
+	for (const child of node?.children ?? []) {
+		if (child instanceof FileChangeNode) {
+			out.push(child);
+		} else {
+			fileNodesInViewOrder(child, out);
+		}
+	}
+	return out;
+}
+
+async function shownFileNodes(
+	active: ActiveReviewFile,
+	changesTree: PullRequestChangesTreeDataProvider,
+	prsTree: PullRequestsTreeDataProvider,
+): Promise<FileChangeNode[]> {
+	if (active.pullRequest.equals(active.folderManager.activePullRequest)) {
+		const changesNode = changesTree.getRepositoryChangesNode(active.folderManager);
+		const nodes = fileNodesInViewOrder(changesNode?.filesCategoryNode);
+		if (nodes.length) {
+			return nodes;
+		}
+	}
+	return fileNodesInViewOrder(await prsTree.findPRNode(active.pullRequest));
+}
+
+function isViewed(pullRequest: PullRequestModel, fileName: string): boolean {
+	return pullRequest.fileChangeViewedState[fileName] === ViewedState.VIEWED;
+}
+
+function findUnviewed(nodes: FileChangeNode[], pullRequest: PullRequestModel, current: string, direction: 1 | -1): FileChangeNode | undefined {
+	const count = nodes.length;
+	const index = nodes.findIndex(node => node.fileName === current);
+	const start = index === -1 ? (direction === 1 ? -1 : count) : index;
+	for (let step = 1; step <= count; step++) {
+		const candidate = nodes[(((start + direction * step) % count) + count) % count];
+		if (candidate.fileName !== current && !isViewed(pullRequest, candidate.fileName)) {
+			return candidate;
+		}
+	}
+	return undefined;
+}
+
+async function openNode(node: FileChangeNode): Promise<void> {
+	await node.resolve();
+	if (node.command) {
+		await vscode.commands.executeCommand(node.command.command, ...(node.command.arguments ?? []));
+	}
+	await node.reveal(node, { select: true, focus: false });
+}
+
+export class ReviewNavigation {
+	constructor(
+		private readonly _reposManager: RepositoriesManager,
+		private readonly _changesTree: PullRequestChangesTreeDataProvider,
+		private readonly _prsTree: PullRequestsTreeDataProvider,
+	) { }
+
+	private requireActive(): ActiveReviewFile {
+		const active = activeReviewFile(this._reposManager);
+		if (!active) {
+			throw new Error(vscode.l10n.t('Open a file from a pull request first.'));
+		}
+		return active;
+	}
+
+	private async requireNodes(active: ActiveReviewFile): Promise<FileChangeNode[]> {
+		const nodes = await shownFileNodes(active, this._changesTree, this._prsTree);
+		if (!nodes.length) {
+			throw new Error(vscode.l10n.t('Expand pull request #{0} in the GitHub Pull Requests view first.', active.pullRequest.number));
+		}
+		return nodes;
+	}
+
+	async toggleViewed(): Promise<void> {
+		const active = this.requireActive();
+		if (isViewed(active.pullRequest, active.fileName)) {
+			await active.pullRequest.markFiles([active.fileName], true, 'unviewed');
+			active.folderManager.setFileViewedContext();
+			return;
+		}
+		const nodes = await this.requireNodes(active);
+		const next = findUnviewed(nodes, active.pullRequest, active.fileName, 1);
+		const mark = active.pullRequest.markFiles([active.fileName], true, 'viewed').then(() => active.folderManager.setFileViewedContext());
+		await Promise.all([mark, next ? openNode(next) : undefined]);
+		if (!next) {
+			vscode.window.showInformationMessage(vscode.l10n.t('All files viewed'));
+		}
+	}
+
+	async openUnviewed(direction: 1 | -1): Promise<void> {
+		const active = this.requireActive();
+		const nodes = await this.requireNodes(active);
+		const target = findUnviewed(nodes, active.pullRequest, active.fileName, direction);
+		if (!target) {
+			vscode.window.showInformationMessage(isViewed(active.pullRequest, active.fileName)
+				? vscode.l10n.t('All files viewed')
+				: vscode.l10n.t('No other unviewed files'));
+			return;
+		}
+		await openNode(target);
+	}
+}
