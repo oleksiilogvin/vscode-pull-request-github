@@ -114,12 +114,12 @@ function findUnviewed(nodes: FileChangeNode[], pullRequest: PullRequestModel, cu
 	return undefined;
 }
 
-async function openNode(node: FileChangeNode): Promise<void> {
-	await node.resolve();
-	if (node.command) {
-		await vscode.commands.executeCommand(node.command.command, ...(node.command.arguments ?? []));
+function owningView(node: TreeNode, trees: { provider: object; view: vscode.TreeView<TreeNode> }[]): vscode.TreeView<TreeNode> | undefined {
+	let parent: unknown = node.parent;
+	while (parent instanceof TreeNode) {
+		parent = parent.parent;
 	}
-	await node.reveal(node, { select: true, focus: false });
+	return trees.find(tree => tree.provider === parent)?.view;
 }
 
 export class ReviewNavigation {
@@ -128,6 +128,20 @@ export class ReviewNavigation {
 		private readonly _changesTree: PullRequestChangesTreeDataProvider,
 		private readonly _prsTree: PullRequestsTreeDataProvider,
 	) { }
+
+	private async openNode(node: FileChangeNode): Promise<void> {
+		await node.resolve();
+		if (node.command) {
+			await vscode.commands.executeCommand(node.command.command, ...(node.command.arguments ?? []));
+		}
+		const view = owningView(node, [
+			{ provider: this._changesTree, view: this._changesTree.view },
+			{ provider: this._prsTree, view: this._prsTree.view },
+		]);
+		if (view?.visible) {
+			await node.reveal(node, { select: true, focus: false });
+		}
+	}
 
 	private requireActive(): ActiveReviewFile {
 		const active = activeReviewFile(this._reposManager);
@@ -159,7 +173,7 @@ export class ReviewNavigation {
 		const nodes = await this.requireNodes(active);
 		const next = findUnviewed(nodes, active.pullRequest, active.fileName, 1);
 		const mark = active.pullRequest.markFiles([active.fileName], true, 'viewed').then(() => active.folderManager.setFileViewedContext());
-		await Promise.all([mark, next ? openNode(next) : undefined]);
+		await Promise.all([mark, next ? this.openNode(next) : undefined]);
 		if (!next) {
 			vscode.window.showInformationMessage(vscode.l10n.t('All files viewed'));
 		}
@@ -175,7 +189,7 @@ export class ReviewNavigation {
 				: vscode.l10n.t('No other unviewed files'));
 			return;
 		}
-		await openNode(target);
+		await this.openNode(target);
 	}
 
 	async goToChangeOrUnviewedFile(direction: 1 | -1): Promise<void> {
@@ -211,7 +225,7 @@ export class ReviewNavigation {
 				: vscode.l10n.t('No other unviewed files'));
 			return;
 		}
-		await openNode(target);
+		await this.openNode(target);
 		if (direction === -1 && vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff) {
 			await vscode.commands.executeCommand('workbench.action.compareEditor.previousChange');
 		}
