@@ -1906,6 +1906,7 @@ ${contents}
 	);
 
 	const reviewNavigation = new ReviewNavigation(reposManager, reviewsManager.prFileChangesProvider, tree);
+	context.subscriptions.push(...reviewNavigation.register());
 	const navigate = (run: () => Promise<void>) => async () => {
 		try {
 			await run();

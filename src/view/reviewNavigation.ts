@@ -129,6 +129,30 @@ export class ReviewNavigation {
 		private readonly _prsTree: PullRequestsTreeDataProvider,
 	) { }
 
+	register(): vscode.Disposable[] {
+		return [this._changesTree.view, this._prsTree.view].map(view =>
+			view.onDidChangeVisibility(e => {
+				if (e.visible) {
+					void this.selectActiveFile(view);
+				}
+			}),
+		);
+	}
+
+	private async selectActiveFile(view: vscode.TreeView<TreeNode>): Promise<void> {
+		const active = activeReviewFile(this._reposManager);
+		if (!active) {
+			return;
+		}
+		const root = view === this._changesTree.view
+			? (active.pullRequest.equals(active.folderManager.activePullRequest) ? this._changesTree.getRepositoryChangesNode(active.folderManager)?.filesCategoryNode : undefined)
+			: await this._prsTree.findPRNode(active.pullRequest);
+		const node = fileNodesInViewOrder(root).find(candidate => candidate.fileName === active.fileName);
+		if (node && view.visible) {
+			await node.reveal(node, { select: true, focus: false });
+		}
+	}
+
 	private async openNode(node: FileChangeNode): Promise<void> {
 		await node.resolve();
 		if (node.command) {
