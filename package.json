@@ -1455,6 +1455,16 @@
 				"category": "%command.pull.request.category%"
 			},
 			{
+				"command": "pr.goToNextChangeOrUnviewedFile",
+				"title": "%command.pr.goToNextChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.goToPreviousChangeOrUnviewedFile",
+				"title": "%command.pr.goToPreviousChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
 				"command": "pr.openLocalFile",
 				"title": "%command.pr.openLocalFile.title%",
 				"category": "PR Review"

@@ -309,6 +309,8 @@
 	"command.pr.openNextUnviewedFile.title": "Open Next Unviewed File",
 	"command.pr.openPreviousUnviewedFile.title": "Open Previous Unviewed File",
 	"command.pr.openLocalFile.title": "Open Local File",
+	"command.pr.goToNextChangeOrUnviewedFile.title": "Go to Next Change or Unviewed File",
+	"command.pr.goToPreviousChangeOrUnviewedFile.title": "Go to Previous Change or Unviewed File",
 	"command.pr.unmarkFileAsViewed.title": "Mark File As Not Viewed",
 	"command.pr.openReview.title": "Go to Review",
 	"command.pr.collapseAllComments.title": "Collapse All Comments",

@@ -1918,6 +1918,8 @@ ${contents}
 		vscode.commands.registerCommand('pr.openNextUnviewedFile', navigate(() => reviewNavigation.openUnviewed(1))),
 		vscode.commands.registerCommand('pr.openPreviousUnviewedFile', navigate(() => reviewNavigation.openUnviewed(-1))),
 		vscode.commands.registerCommand('pr.openLocalFile', navigate(() => reviewNavigation.openLocalFile())),
+		vscode.commands.registerCommand('pr.goToNextChangeOrUnviewedFile', navigate(() => reviewNavigation.goToChangeOrUnviewedFile(1))),
+		vscode.commands.registerCommand('pr.goToPreviousChangeOrUnviewedFile', navigate(() => reviewNavigation.goToChangeOrUnviewedFile(-1))),
 	);
 
 	context.subscriptions.push(

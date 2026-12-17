@@ -174,6 +174,41 @@ export class ReviewNavigation {
 		await openNode(target);
 	}
 
+	async goToChangeOrUnviewedFile(direction: 1 | -1): Promise<void> {
+		const inDiff = vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff;
+		const editor = vscode.window.activeTextEditor;
+		const before = editor?.selection;
+		let after: number | undefined;
+		if (inDiff) {
+			const moved = nextSelectionChange(editor);
+			await vscode.commands.executeCommand(direction === 1 ? 'workbench.action.compareEditor.nextChange' : 'workbench.action.compareEditor.previousChange');
+			after = (await moved)?.active.line;
+		}
+		const active = activeReviewFile(this._reposManager);
+		if (!active) {
+			return;
+		}
+		if (inDiff && before && after !== undefined && (direction === 1 ? after > before.active.line : after < before.active.line)) {
+			return;
+		}
+		const nodes = await this.requireNodes(active);
+		const target = findUnviewed(nodes, active.pullRequest, active.fileName, direction);
+		if (!target) {
+			if (editor && before) {
+				editor.selection = before;
+				editor.revealRange(before);
+			}
+			vscode.window.showInformationMessage(isViewed(active.pullRequest, active.fileName)
+				? vscode.l10n.t('All files viewed')
+				: vscode.l10n.t('No other unviewed files'));
+			return;
+		}
+		await openNode(target);
+		if (direction === -1 && vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff) {
+			await vscode.commands.executeCommand('workbench.action.compareEditor.previousChange');
+		}
+	}
+
 	async openLocalFile(): Promise<void> {
 		const active = this.requireActive();
 		if (active.pullRequest.fileChanges.get(active.fileName)?.status === GitChangeType.DELETE) {
@@ -214,6 +249,24 @@ export class ReviewNavigation {
 }
 
 const CHECKOUT_WAIT_MS = 10_000;
+const SELECTION_WAIT_MS = 300;
+
+function nextSelectionChange(editor: vscode.TextEditor | undefined): Promise<vscode.Selection | undefined> {
+	return new Promise(resolve => {
+		const timer = setTimeout(() => {
+			listener.dispose();
+			resolve(undefined);
+		}, SELECTION_WAIT_MS);
+		const listener = vscode.window.onDidChangeTextEditorSelection(e => {
+			if (editor && e.textEditor !== editor) {
+				return;
+			}
+			clearTimeout(timer);
+			listener.dispose();
+			resolve(e.selections[0]);
+		});
+	});
+}
 
 function waitForActivePullRequest(active: ActiveReviewFile): Promise<boolean> {
 	if (active.pullRequest.equals(active.folderManager.activePullRequest)) {
