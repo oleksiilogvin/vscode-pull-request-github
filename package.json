@@ -1455,6 +1455,11 @@
 				"category": "%command.pull.request.category%"
 			},
 			{
+				"command": "pr.openLocalFile",
+				"title": "%command.pr.openLocalFile.title%",
+				"category": "PR Review"
+			},
+			{
 				"command": "pr.openPreviousUnviewedFile",
 				"title": "%command.pr.openPreviousUnviewedFile.title%",
 				"category": "%command.pull.request.category%"

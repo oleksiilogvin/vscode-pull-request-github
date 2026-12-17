@@ -9,6 +9,7 @@ import { PullRequestsTreeDataProvider } from './prsTreeDataProvider';
 import { FileChangeNode } from './treeNodes/fileChangeNode';
 import { TreeNode } from './treeNodes/treeNode';
 import { ViewedState } from '../common/comment';
+import { GitChangeType } from '../common/file';
 import { fromPRUri, fromReviewUri, Schemes } from '../common/uri';
 import { FolderRepositoryManager } from '../github/folderRepositoryManager';
 import { PullRequestModel } from '../github/pullRequestModel';
@@ -172,4 +173,63 @@ export class ReviewNavigation {
 		}
 		await openNode(target);
 	}
+
+	async openLocalFile(): Promise<void> {
+		const active = this.requireActive();
+		if (active.pullRequest.fileChanges.get(active.fileName)?.status === GitChangeType.DELETE) {
+			throw new Error(vscode.l10n.t('{0} is deleted in this pull request, so there is no local file to open.', active.fileName));
+		}
+		const position = vscode.window.activeTextEditor?.selection.active ?? new vscode.Position(0, 0);
+		if (!active.pullRequest.equals(active.folderManager.activePullRequest)) {
+			const checkOut = vscode.l10n.t('Check Out Pull Request');
+			const openAnyway = vscode.l10n.t('Open Anyway');
+			const choice = await vscode.window.showWarningMessage(
+				vscode.l10n.t('Pull request #{0} is not checked out.', active.pullRequest.number),
+				{ modal: true, detail: vscode.l10n.t('The local file may not contain the pull request\'s changes.') },
+				checkOut,
+				openAnyway,
+			);
+			if (choice === undefined) {
+				return;
+			}
+			if (choice === checkOut) {
+				await vscode.commands.executeCommand('pr.pick', active.pullRequest);
+				if (!await waitForActivePullRequest(active)) {
+					return;
+				}
+			}
+		}
+		const uri = vscode.Uri.joinPath(active.folderManager.repository.rootUri, active.fileName);
+		try {
+			await vscode.workspace.fs.stat(uri);
+		} catch {
+			throw new Error(vscode.l10n.t('{0} does not exist in the local working copy.', active.fileName));
+		}
+		await vscode.window.showTextDocument(uri, {
+			preview: false,
+			viewColumn: vscode.ViewColumn.Active,
+			selection: new vscode.Range(position, position),
+		});
+	}
+}
+
+const CHECKOUT_WAIT_MS = 10_000;
+
+function waitForActivePullRequest(active: ActiveReviewFile): Promise<boolean> {
+	if (active.pullRequest.equals(active.folderManager.activePullRequest)) {
+		return Promise.resolve(true);
+	}
+	return new Promise(resolve => {
+		const timer = setTimeout(() => {
+			listener.dispose();
+			resolve(false);
+		}, CHECKOUT_WAIT_MS);
+		const listener = active.folderManager.onDidChangeActivePullRequest(() => {
+			if (active.pullRequest.equals(active.folderManager.activePullRequest)) {
+				clearTimeout(timer);
+				listener.dispose();
+				resolve(true);
+			}
+		});
+	});
 }

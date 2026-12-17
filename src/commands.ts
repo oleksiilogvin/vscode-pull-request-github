@@ -1917,6 +1917,7 @@ ${contents}
 		vscode.commands.registerCommand('pr.toggleViewedAndOpenNext', navigate(() => reviewNavigation.toggleViewed())),
 		vscode.commands.registerCommand('pr.openNextUnviewedFile', navigate(() => reviewNavigation.openUnviewed(1))),
 		vscode.commands.registerCommand('pr.openPreviousUnviewedFile', navigate(() => reviewNavigation.openUnviewed(-1))),
+		vscode.commands.registerCommand('pr.openLocalFile', navigate(() => reviewNavigation.openLocalFile())),
 	);
 
 	context.subscriptions.push(
