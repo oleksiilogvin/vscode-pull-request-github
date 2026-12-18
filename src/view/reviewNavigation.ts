@@ -139,7 +139,16 @@ function owningView(node: TreeNode, trees: { provider: object; view: vscode.Tree
 	return trees.find(tree => tree.provider === parent)?.view;
 }
 
+interface VisitedFile {
+	pullRequest: PullRequestModel;
+	fileName: string;
+}
+
+const HISTORY_CAPACITY = 200;
+
 export class ReviewNavigation {
+	private readonly _history: VisitedFile[] = [];
+
 	constructor(
 		private readonly _reposManager: RepositoriesManager,
 		private readonly _changesTree: PullRequestChangesTreeDataProvider,
@@ -147,13 +156,48 @@ export class ReviewNavigation {
 	) { }
 
 	register(): vscode.Disposable[] {
-		return [this._changesTree.view, this._prsTree.view].map(view =>
-			view.onDidChangeVisibility(e => {
-				if (e.visible) {
-					void this.selectActiveFile(view);
-				}
-			}),
-		);
+		this.recordVisit();
+		return [
+			...[this._changesTree.view, this._prsTree.view].map(view =>
+				view.onDidChangeVisibility(e => {
+					if (e.visible) {
+						void this.selectActiveFile(view);
+					}
+				}),
+			),
+			vscode.window.tabGroups.onDidChangeTabs(() => this.recordVisit()),
+			vscode.window.onDidChangeActiveTextEditor(() => this.recordVisit()),
+		];
+	}
+
+	private recordVisit(): void {
+		const active = activeReviewFile(this._reposManager);
+		if (!active) {
+			return;
+		}
+		const last = this._history[this._history.length - 1];
+		if (last && last.fileName === active.fileName && last.pullRequest.equals(active.pullRequest)) {
+			return;
+		}
+		this._history.push({ pullRequest: active.pullRequest, fileName: active.fileName });
+		if (this._history.length > HISTORY_CAPACITY) {
+			this._history.splice(0, this._history.length - HISTORY_CAPACITY);
+		}
+	}
+
+	private previousVisited(active: ActiveReviewFile, nodes: FileChangeNode[]): FileChangeNode | undefined {
+		for (let index = this._history.length - 1; index >= 0; index--) {
+			const visit = this._history[index];
+			if (!visit.pullRequest.equals(active.pullRequest) || visit.fileName === active.fileName) {
+				continue;
+			}
+			const node = nodes.find(candidate => candidate.fileName === visit.fileName);
+			if (node) {
+				this._history.splice(index + 1);
+				return node;
+			}
+		}
+		return undefined;
 	}
 
 	private async selectActiveFile(view: vscode.TreeView<TreeNode>): Promise<void> {
@@ -255,15 +299,19 @@ export class ReviewNavigation {
 			return;
 		}
 		const nodes = await this.requireNodes(active);
-		const target = findUnviewed(nodes, active.pullRequest, active.fileName, direction);
+		const target = direction === 1
+			? findUnviewed(nodes, active.pullRequest, active.fileName, direction)
+			: this.previousVisited(active, nodes);
 		if (!target) {
 			if (editor && before) {
 				editor.selection = before;
 				editor.revealRange(before);
 			}
-			vscode.window.showInformationMessage(isViewed(active.pullRequest, active.fileName)
-				? vscode.l10n.t('All files viewed')
-				: vscode.l10n.t('No other unviewed files'));
+			vscode.window.showInformationMessage(direction === -1
+				? vscode.l10n.t('No previously reviewed file')
+				: isViewed(active.pullRequest, active.fileName)
+					? vscode.l10n.t('All files viewed')
+					: vscode.l10n.t('No other unviewed files'));
 			return;
 		}
 		await this.openNode(target);
