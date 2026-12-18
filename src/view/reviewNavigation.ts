@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { PullRequestChangesTreeDataProvider } from './prChangesTreeDataProvider';
 import { PullRequestsTreeDataProvider } from './prsTreeDataProvider';
 import { FileChangeNode } from './treeNodes/fileChangeNode';
+import { PRNode } from './treeNodes/pullRequestNode';
 import { TreeNode } from './treeNodes/treeNode';
 import { ViewedState } from '../common/comment';
 import { GitChangeType } from '../common/file';
@@ -82,6 +83,22 @@ function fileNodesInViewOrder(node: TreeNode | undefined, out: FileChangeNode[] 
 	return out;
 }
 
+function shownPRNode(nodes: readonly TreeNode[] | undefined, pullRequest: PullRequestModel): PRNode | undefined {
+	for (const node of nodes ?? []) {
+		if (node instanceof PRNode) {
+			if (node.pullRequestModel.equals(pullRequest)) {
+				return node;
+			}
+		} else {
+			const found = shownPRNode(node.children, pullRequest);
+			if (found) {
+				return found;
+			}
+		}
+	}
+	return undefined;
+}
+
 async function shownFileNodes(
 	active: ActiveReviewFile,
 	changesTree: PullRequestChangesTreeDataProvider,
@@ -94,7 +111,7 @@ async function shownFileNodes(
 			return nodes;
 		}
 	}
-	return fileNodesInViewOrder(await prsTree.findPRNode(active.pullRequest));
+	return fileNodesInViewOrder(shownPRNode(prsTree.children, active.pullRequest));
 }
 
 function isViewed(pullRequest: PullRequestModel, fileName: string): boolean {
@@ -146,7 +163,7 @@ export class ReviewNavigation {
 		}
 		const root = view === this._changesTree.view
 			? (active.pullRequest.equals(active.folderManager.activePullRequest) ? this._changesTree.getRepositoryChangesNode(active.folderManager)?.filesCategoryNode : undefined)
-			: await this._prsTree.findPRNode(active.pullRequest);
+			: shownPRNode(this._prsTree.children, active.pullRequest);
 		const node = fileNodesInViewOrder(root).find(candidate => candidate.fileName === active.fileName);
 		if (node && view.visible) {
 			await node.reveal(node, { select: true, focus: false });
