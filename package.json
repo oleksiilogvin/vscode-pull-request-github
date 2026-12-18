@@ -1445,6 +1445,36 @@
 				"icon": "$(pass)"
 			},
 			{
+				"command": "pr.toggleViewedAndOpenNext",
+				"title": "%command.pr.toggleViewedAndOpenNext.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.openNextUnviewedFile",
+				"title": "%command.pr.openNextUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.goToNextChangeOrUnviewedFile",
+				"title": "%command.pr.goToNextChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.goToPreviousChangeOrUnviewedFile",
+				"title": "%command.pr.goToPreviousChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.openLocalFile",
+				"title": "%command.pr.openLocalFile.title%",
+				"category": "PR Review"
+			},
+			{
+				"command": "pr.openPreviousUnviewedFile",
+				"title": "%command.pr.openPreviousUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
 				"command": "pr.unmarkFileAsViewed",
 				"title": "%command.pr.unmarkFileAsViewed.title%",
 				"category": "%command.pull.request.category%",
