@@ -34,6 +34,27 @@ describe('GitHubIssueOrPullRequestExternalUriOpener', () => {
 		sandbox.restore();
 	});
 
+	it('leaves links to the browser when the editor does not allow the opener API', () => {
+		const context = new MockExtensionContext();
+		const telemetry = new MockTelemetry();
+		const credentialStore = new CredentialStore(telemetry, context);
+		const repositoriesManager = new RepositoriesManager(credentialStore, telemetry);
+		const resolver = new FolderRepositoryManagerResolver(context, repositoriesManager, telemetry);
+		const register = sandbox.stub(vscode.window, 'registerExternalUriOpener');
+		try {
+			register.throws(new Error(`Extension 'GitHub.vscode-pull-request-github' CANNOT use API proposal: externalUriOpener.`));
+			registerGitHubIssueOrPullRequestExternalUriOpener(context, resolver, telemetry).dispose();
+
+			register.throws(new Error('Another failure'));
+			assert.throws(() => registerGitHubIssueOrPullRequestExternalUriOpener(context, resolver, telemetry), /Another failure/);
+		} finally {
+			resolver.dispose();
+			repositoriesManager.dispose();
+			credentialStore.dispose();
+			context.dispose();
+		}
+	});
+
 	it('opens an unresolved issue with the default external opener', async () => {
 		const context = new MockExtensionContext();
 		const telemetry = new MockTelemetry();
