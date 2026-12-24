@@ -753,6 +753,20 @@ button.input-box {
 	justify-content: flex-end;
 }
 
+#status-checks .automerge-section + .bypass-rules-section,
+#status-checks .bypass-rules-section + .merge-actions {
+	padding-top: 0;
+}
+
+.bypass-rules-section + .merge-actions {
+	justify-content: flex-start;
+}
+
+.bypass-rules-label {
+	color: var(--vscode-errorForeground);
+	cursor: pointer;
+}
+
 /* Confirming a stack merge asks on a line of its own, so the button that confirms it starts where the merge button was rather than after the question. */
 #status-checks .stack-merge > p {
 	flex-basis: 100%;

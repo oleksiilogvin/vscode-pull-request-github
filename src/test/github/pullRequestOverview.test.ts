@@ -1168,7 +1168,7 @@ describe('PullRequestOverview', function () {
 		});
 
 		it('sends whether auto-merge can be enabled with the mergeability that is loaded after the page', async function () {
-			getMergeability.resolves({ mergeability: PullRequestMergeability.NotMergeable, allowAutoMerge: true });
+			getMergeability.resolves({ mergeability: PullRequestMergeability.NotMergeable, allowAutoMerge: true, canBypassRules: true });
 
 			await openPanel();
 
@@ -1176,6 +1176,7 @@ describe('PullRequestOverview', function () {
 			const deferred = messages.find(message => message.pullrequest?.status);
 			assert.strictEqual(deferred?.pullrequest?.mergeable, PullRequestMergeability.NotMergeable);
 			assert.strictEqual(deferred?.pullrequest?.allowAutoMerge, true);
+			assert.strictEqual(deferred?.pullrequest?.canBypassRules, true);
 		});
 
 		it('does not replace the auto-merge permission from a newer comparison with the one that was loaded with the page', async function () {

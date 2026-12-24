@@ -1036,6 +1036,7 @@ export interface PullRequestMergabilityResponse {
 			viewerCanUpdate?: boolean;
 			viewerCanEnableAutoMerge?: boolean;
 			viewerCanDisableAutoMerge?: boolean;
+			viewerCanMergeAsAdmin?: boolean;
 			mergeRequirements?: {
 				conditions: {
 					__typename: string | 'PullRequestMergeConflictStateCondition';

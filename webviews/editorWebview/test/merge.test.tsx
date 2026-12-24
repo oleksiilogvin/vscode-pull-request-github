@@ -129,6 +129,115 @@ describe('Merge status and actions', function () {
 	});
 });
 
+describe('Bypassing the rules of the base branch', function () {
+	const BYPASS_LABEL = 'Merge without waiting for requirements to be met (bypass rules)';
+	const AUTO_MERGE_LABEL = 'Merge automatically when requirements are met';
+	let sinon: SinonSandbox;
+
+	beforeEach(function () {
+		sinon = createSandbox();
+	});
+
+	afterEach(function () {
+		cleanup();
+		sinon.restore();
+	});
+
+	function blocked() {
+		return new PullRequestBuilder()
+			.mergeable(PullRequestMergeability.NotMergeable)
+			.defaultMergeMethod('squash')
+			.allowAutoMerge(true)
+			.canBypassRules(true);
+	}
+
+	function renderSection(pr: PullRequest, context = new PRContext(pr)) {
+		return render(
+			<PullRequestContext.Provider value={context}>
+				<StatusChecksSection pr={pr} isSimple={false} />
+			</PullRequestContext.Provider>,
+		);
+	}
+
+	it('merges only after the bypass is chosen and the merge is confirmed', async function () {
+		const pr = blocked().title('Fix it').number(7).build();
+		const context = new PRContext(pr);
+		context.setPR(pr);
+		const merge = sinon.stub(context, 'merge').resolves({ state: GithubItemStateEnum.Merged, revertable: true });
+		const view = renderSection(pr, context);
+
+		assert.strictEqual((view.getByLabelText(BYPASS_LABEL) as HTMLInputElement).checked, false);
+		assert(view.getByLabelText(AUTO_MERGE_LABEL));
+		assert.strictEqual(view.queryByText('Bypass Rules and Merge (Squash)'), null);
+
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+		assert.strictEqual(view.queryByLabelText(AUTO_MERGE_LABEL), null);
+		fireEvent.click(view.getByText('Bypass Rules and Merge (Squash)'));
+		assert.strictEqual(merge.called, false);
+		assert.strictEqual(view.container.querySelector<HTMLInputElement>('input[name="title"]')?.value, 'Fix it (#7)');
+
+		fireEvent.click(view.getByText('Bypass Rules and Merge (Squash)'));
+		await wait(() => assert(merge.calledOnce));
+		assert.strictEqual(merge.firstCall.args[0].method, 'squash');
+	});
+
+	it('goes back to waiting for requirements when the choice is undone', function () {
+		const view = renderSection(blocked().build());
+
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+
+		assert.strictEqual(view.queryByText('Bypass Rules and Merge (Squash)'), null);
+		assert(view.getByLabelText(AUTO_MERGE_LABEL));
+	});
+
+	it('does not keep the choice for another pull request', function () {
+		const first = blocked().url('https://github.com/owner/repo/pull/1').build();
+		const second = blocked().url('https://github.com/owner/repo/pull/2').build();
+		const context = new PRContext(first);
+		const section = (pr: PullRequest) => (
+			<PullRequestContext.Provider value={context}>
+				<StatusChecksSection pr={pr} isSimple={false} />
+			</PullRequestContext.Provider>
+		);
+		const view = render(section(first));
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+
+		view.rerender(section(second));
+
+		assert.strictEqual((view.getByLabelText(BYPASS_LABEL) as HTMLInputElement).checked, false);
+	});
+
+	it('merges directly rather than through the merge queue', function () {
+		const view = renderSection(blocked().mergeQueueMethod('squash').build());
+
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+
+		assert(view.getByText('Bypass Rules and Merge (Squash)'));
+		assert.strictEqual(view.queryByText('Add to Merge Queue'), null);
+	});
+
+	it('is offered for a branch that is out of date', function () {
+		const view = renderSection(blocked().mergeable(PullRequestMergeability.Behind).build());
+
+		assert(view.getByLabelText(BYPASS_LABEL));
+	});
+
+	const notOffered: [string, PullRequest][] = [
+		['the user can\'t bypass them', blocked().canBypassRules(false).build()],
+		['it is not known whether the user can bypass them', blocked().canBypassRules(undefined).build()],
+		['the user has no write permission', blocked().hasWritePermission(false).build()],
+		['the pull request is ready to merge', blocked().mergeable(PullRequestMergeability.Mergeable).build()],
+		['the branch has conflicts', blocked().mergeable(PullRequestMergeability.Conflict).build()],
+		['the pull request is a draft', blocked().isDraft(true).build()],
+	];
+	for (const [reason, pr] of notOffered) {
+		it(`is not offered when ${reason}`, function () {
+			assert.strictEqual(renderSection(pr).queryByLabelText(BYPASS_LABEL), null);
+		});
+	}
+});
+
 describe('Sidebar merge status', function () {
 	afterEach(function () {
 		cleanup();

@@ -217,6 +217,25 @@ describe('PullRequestModel', function () {
 		assert.strictEqual(model.allowAutoMerge, true);
 	});
 
+	it('keeps whether the rules can be bypassed when the pull request is refreshed', async function () {
+		const item = convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().number(794).build(), repo);
+		const model = repo.createOrUpdatePullRequestModel(item);
+		assert.strictEqual(model.canBypassRules, undefined);
+		repo.queryProvider.expectGraphQLQuery({
+			query: queries.PullRequestMergeability,
+			variables: { owner: 'github', name: 'test', number: 794 },
+		}, {
+			data: { repository: { pullRequest: { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', viewerCanMergeAsAdmin: true } } },
+			loading: false, stale: false, networkStatus: NetworkStatus.ready,
+		});
+
+		const result = await model.getMergeability();
+		model.update({ ...item });
+
+		assert.strictEqual(result.canBypassRules, true);
+		assert.strictEqual(model.canBypassRules, true);
+	});
+
 	it('skips the timeline items that the activity query does not select', async function () {
 		const model = repo.createOrUpdatePullRequestModel(
 			convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().number(794).build(), repo));

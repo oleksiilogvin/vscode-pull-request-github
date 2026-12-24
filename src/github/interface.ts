@@ -78,6 +78,8 @@ export interface PullRequestMergeabilityResult {
 	conflicts?: string[];
 	/** Whether the viewer can enable or disable auto-merge, which changes with the merge state. */
 	allowAutoMerge?: boolean;
+	/** Whether the viewer can merge without meeting the rules of the base branch. */
+	canBypassRules?: boolean;
 }
 
 export function getUpdatableStackEntries(stack: PullRequestStack): PullRequestStack['pullRequests'] | undefined {

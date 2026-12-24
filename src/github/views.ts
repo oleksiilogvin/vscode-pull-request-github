@@ -142,6 +142,8 @@ export interface PullRequest extends Issue {
 	mergeMethodsAvailability: MergeMethodsAvailability;
 	autoMerge?: boolean;
 	allowAutoMerge: boolean;
+	/** Whether the user can merge without meeting the rules of the base branch. Undefined until it is loaded. */
+	canBypassRules?: boolean;
 	autoMergeMethod?: MergeMethod;
 	/** Use null to clear a previous value in serialized webview updates. */
 	mergeQueueMethod: MergeMethod | undefined | null;

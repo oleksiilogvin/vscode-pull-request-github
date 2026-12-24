@@ -1057,6 +1057,7 @@ query PullRequestMergeability($owner: String!, $name: String!, $number: Int!) {
 			viewerCanUpdate
 			viewerCanEnableAutoMerge
 			viewerCanDisableAutoMerge
+			viewerCanMergeAsAdmin
 		}
 	}
 	rateLimit {

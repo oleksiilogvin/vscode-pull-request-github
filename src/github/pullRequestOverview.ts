@@ -529,6 +529,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				pullrequest: {
 					mergeable: item.item.mergeable ?? PullRequestMergeability.Unknown,
 					allowAutoMerge: item.allowAutoMerge,
+					canBypassRules: item.canBypassRules,
 					...(isBranchUpToDateWithBase === undefined ? {} : { canUpdateBranch: this.getCanUpdateBranch(isBranchUpToDateWithBase) }),
 				} satisfies Partial<PullRequest>,
 			});
@@ -688,6 +689,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				hasReviewDraft: pullRequest.hasPendingReview,
 				autoMerge: pullRequest.autoMerge,
 				allowAutoMerge: pullRequest.allowAutoMerge,
+				canBypassRules: pullRequest.canBypassRules,
 				autoMergeMethod: pullRequest.autoMergeMethod,
 				mergeQueueMethod: undefined,
 				mergeQueueEntry: pullRequest.mergeQueueEntry,
@@ -793,6 +795,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 							mergeable: mergeability.mergeability,
 							// The pull request can be older than its merge state, which decides whether auto-merge can be enabled.
 							...(mergeability.allowAutoMerge === undefined ? {} : { allowAutoMerge: mergeability.allowAutoMerge }),
+							...(mergeability.canBypassRules === undefined ? {} : { canBypassRules: mergeability.canBypassRules }),
 						} : {}),
 						reviewers,
 						hasReviewDraft,

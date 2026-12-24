@@ -613,10 +613,13 @@ function usePolledMergeability(pr: PullRequest): PullRequestMergeability {
 			return;
 		}
 		const handle = setInterval(async () => {
-			const { mergeability: newMergeability, allowAutoMerge } = await checkMergeability();
+			const { mergeability: newMergeability, allowAutoMerge, canBypassRules } = await checkMergeability();
 			setMergeability(newMergeability);
-			if (allowAutoMerge !== undefined) {
-				updatePR({ allowAutoMerge });
+			if (allowAutoMerge !== undefined || canBypassRules !== undefined) {
+				updatePR({
+					...(allowAutoMerge === undefined ? {} : { allowAutoMerge }),
+					...(canBypassRules === undefined ? {} : { canBypassRules }),
+				});
 			}
 		}, 3000);
 		return () => clearInterval(handle);
@@ -817,7 +820,14 @@ function getMergeMethodMenuContext(pr: PullRequest, mergeNow: boolean): string {
 	} satisfies MergeMethodMenuContext);
 }
 
-export const Merge = (pr: PullRequest) => {
+/** The merge button's label for each method when merging bypasses the rules of the base branch. */
+const BYPASS_BUTTON_LABELS: Record<MergeMethod, string> = {
+	merge: 'Bypass Rules and Merge',
+	squash: 'Bypass Rules and Merge (Squash)',
+	rebase: 'Bypass Rules and Merge (Rebase)',
+};
+
+export const Merge = ({ bypassRules = false, ...pr }: PullRequest & { bypassRules?: boolean }) => {
 	const [selectedMethod, selectMethod] = useState<MergeMethod | null>(null);
 
 	useEffect(() => {
@@ -828,7 +838,8 @@ export const Merge = (pr: PullRequest) => {
 		};
 	}, []);
 
-	if (pr.mergeQueueMethod) {
+	// Bypassing the rules merges right away, rather than through the merge queue that the rules require.
+	if (pr.mergeQueueMethod && !bypassRules) {
 		return (
 			<div className="automerge-section merge-actions">
 				<EnqueueButton />
@@ -837,23 +848,51 @@ export const Merge = (pr: PullRequest) => {
 	}
 
 	if (selectedMethod) {
-		return <ConfirmMerge pr={pr} method={selectedMethod} cancel={() => selectMethod(null)} />;
+		return <ConfirmMerge pr={pr} method={selectedMethod} bypassRules={bypassRules} cancel={() => selectMethod(null)} />;
 	}
 
 	const defaultMethod = getDefaultMergeMethod(pr);
+	const labels = bypassRules ? BYPASS_BUTTON_LABELS : MERGE_BUTTON_LABELS;
 	return (
 		<div className="automerge-section merge-actions">
 			<ContextDropdown
 				optionsContext={() => getMergeMethodMenuContext(pr, false)}
 				defaultAction={() => selectMethod(defaultMethod)}
-				defaultOptionLabel={() => MERGE_BUTTON_LABELS[defaultMethod]}
+				defaultOptionLabel={() => labels[defaultMethod]}
 				defaultOptionValue={() => defaultMethod}
 				optionsTitle='Choose Merge Method'
 				hasSingleAction={getAvailableMergeMethods(pr).length < 2}
 				spreadable={false}
+				isSecondary={bypassRules}
 			/>
 		</div>
 	);
+};
+
+/** Whether only the rules of the base branch keep the pull request from being merged, and the user can bypass them. */
+function canMergeByBypassingRules(pr: PullRequest): boolean {
+	return !!pr.canBypassRules && pr.hasWritePermission && !pr.isDraft && !pr.stack && !pr.mergeQueueEntry
+		&& (pr.mergeable === PullRequestMergeability.NotMergeable || pr.mergeable === PullRequestMergeability.Behind);
+}
+
+/**
+ * Offers to merge without waiting for requirements to be met. It takes a deliberate choice, and replaces the actions
+ * that wait for the requirements while it is chosen.
+ */
+const BypassRules = ({ pr, children }: { pr: PullRequest; children: React.ReactNode }) => {
+	const [bypass, setBypass] = useState(false);
+	return <>
+		{bypass ? null : children}
+		<div className="automerge-section bypass-rules-section">
+			<div className="automerge-checkbox-wrapper checkbox-wrapper">
+				<input id="bypass-rules-checkbox" type="checkbox" checked={bypass} onChange={event => setBypass(event.target.checked)} />
+			</div>
+			<label className="automerge-checkbox-label bypass-rules-label" htmlFor="bypass-rules-checkbox">
+				Merge without waiting for requirements to be met (bypass rules)
+			</label>
+		</div>
+		{bypass ? <Merge {...pr} bypassRules={true} /> : null}
+	</>;
 };
 
 /** Whether the user can merge the pull request, or add it to the merge queue, right away. */
@@ -978,7 +1017,7 @@ export const PrActions = ({ pr, isSimple }: { pr: PullRequest; isSimple: boolean
 		return isSimple ? <MergeSimple {...pr} /> : <Merge {...pr} />;
 	} else if (!pr.stack && !isSimple && hasWritePermission && !pr.mergeQueueEntry) {
 		const ctx = useContext(PullRequestContext);
-		return (
+		const autoMerge = (
 			<AutoMerge
 				updateState={(params: Partial<{ autoMerge: boolean; autoMergeMethod: MergeMethod }>) => {
 					return ctx.updateAutoMerge(params);
@@ -988,6 +1027,7 @@ export const PrActions = ({ pr, isSimple }: { pr: PullRequest; isSimple: boolean
 				defaultMergeMethod={pr.autoMergeMethod ?? pr.defaultMergeMethod}
 			/>
 		);
+		return canMergeByBypassingRules(pr) ? <BypassRules key={pr.url} pr={pr}>{autoMerge}</BypassRules> : autoMerge;
 	} else if (pr.mergeQueueEntry) {
 		return <QueuedToMerge mergeQueueEntry={pr.mergeQueueEntry} />;
 	}
@@ -1207,7 +1247,7 @@ export const DeleteBranch = (pr: PullRequest) => {
 	}
 };
 
-function ConfirmMerge({ pr, method, cancel }: { pr: PullRequest; method: MergeMethod; cancel: () => void }) {
+function ConfirmMerge({ pr, method, bypassRules, cancel }: { pr: PullRequest; method: MergeMethod; bypassRules: boolean; cancel: () => void }) {
 	const { merge, updatePR, changeEmail } = useContext(PullRequestContext);
 	const [pending, run] = usePendingAction<'merge' | 'changeEmail'>();
 	const isBusy = !!pending;
@@ -1244,7 +1284,7 @@ function ConfirmMerge({ pr, method, cancel }: { pr: PullRequest; method: MergeMe
 				<div className="form-actions" id={method === 'rebase' ? 'rebase-actions' : ''}>
 					<button type="button" className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button>
 					<button disabled={isBusy} type="submit" id="confirm-merge">
-						{pending === 'merge' ? 'Merging...' : `${method === 'rebase' ? 'Confirm ' : ''}${MERGE_METHODS[method]}`}
+						{pending === 'merge' ? 'Merging...' : bypassRules ? BYPASS_BUTTON_LABELS[method] : `${method === 'rebase' ? 'Confirm ' : ''}${MERGE_METHODS[method]}`}
 					</button>
 				</div>
 			</form>
