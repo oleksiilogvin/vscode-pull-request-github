@@ -1891,6 +1891,28 @@ describe('PullRequestOverview', function () {
 			const second = await createPanel(1001);
 			assert.strictEqual(initialized(second.webviewPostMessage)?.isDescriptionCollapsed, true);
 		});
+
+		it('always opens collapsed with the setting on, even after one is expanded', async function () {
+			const configuration = vscode.workspace.getConfiguration('githubPullRequests');
+			await configuration.update('collapseDescriptionByDefault', true, vscode.ConfigurationTarget.Global);
+			try {
+				const first = await createPanel(1000);
+				assert.strictEqual(initialized(first.webviewPostMessage)?.isDescriptionCollapsed, true);
+				const replied = new Promise<void>(resolve => first.onDidPost(message => {
+					if (message.seq === 'expand') {
+						resolve();
+					}
+				}));
+
+				first.received.fire({ command: 'pr.set-description-collapsed', req: 'expand', args: false });
+				await replied;
+
+				const second = await createPanel(1001);
+				assert.strictEqual(initialized(second.webviewPostMessage)?.isDescriptionCollapsed, true);
+			} finally {
+				await configuration.update('collapseDescriptionByDefault', undefined, vscode.ConfigurationTarget.Global);
+			}
+		});
 	});
 
 	describe('loadStack', function () {
