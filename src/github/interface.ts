@@ -9,8 +9,6 @@ export enum PRType {
 	Query,
 	All,
 	LocalPullRequest,
-	/** The open pull requests of others that the viewer has not approved. */
-	NotApprovedByViewer,
 }
 
 export enum ReviewEventEnum {
@@ -141,12 +139,6 @@ export enum MergeQueueState {
 
 /** Whether reviewers approved a pull request or requested changes, whether or not the rules of its base branch require a review. */
 export type PullRequestReviewDecision = 'approved' | 'changesRequested';
-
-export interface PullRequestReviewOutcome {
-	decision: PullRequestReviewDecision | undefined;
-	/** Whether the pull request is by someone else and the viewer has not approved it. */
-	awaitsViewerApproval: boolean;
-}
 
 export interface ReviewState {
 	reviewer: IAccount | ITeam;

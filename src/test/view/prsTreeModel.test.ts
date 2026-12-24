@@ -207,10 +207,7 @@ describe('Copilot pull request polling', function () {
 		await loaded;
 		assert.strictEqual(model.cachedPRStatus(identifier)?.reviewDecision, undefined);
 
-		statusChecks.resolves([null, null, { decision: 'approved', awaitsViewerApproval: false }]);
-		assert.strictEqual(model.awaitsViewerApproval(pr), true, 'listed until its reviews are known');
-		const awaitingApproval = sinon.spy();
-		context.subscriptions.push(model.onDidChangeAwaitingApproval(awaitingApproval));
+		statusChecks.resolves([null, null, 'approved']);
 		const decided = new Promise<void>(resolve => {
 			const listener = model.onDidChangeData(changes => {
 				if (Array.isArray(changes) && changes[0].model === pr && model.cachedPRStatus(identifier)?.reviewDecision === 'approved') {
@@ -224,8 +221,6 @@ describe('Copilot pull request polling', function () {
 		await decided;
 
 		sinon.assert.calledTwice(statusChecks);
-		sinon.assert.calledOnce(awaitingApproval);
-		assert.strictEqual(model.awaitsViewerApproval(pr), false);
 	});
 
 	it('reuses a complete unchanged cache while refreshing timeline state', async function () {

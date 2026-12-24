@@ -165,9 +165,6 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 			case PRType.All:
 				this.label = vscode.l10n.t('All Open');
 				break;
-			case PRType.NotApprovedByViewer:
-				this.label = vscode.l10n.t('Not Approved By Me');
-				break;
 			case PRType.Query:
 				this.label = _categoryLabel!;
 				break;
@@ -207,8 +204,6 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 			this.tooltip = vscode.l10n.t('Pull requests for branches you have locally');
 		} else if (this.type === PRType.All) {
 			this.tooltip = vscode.l10n.t('All open pull requests in the current repository');
-		} else if (this.type === PRType.NotApprovedByViewer) {
-			this.tooltip = vscode.l10n.t('Open pull requests of others that you have not approved');
 		} else if (_categoryQuery) {
 			this.tooltip = new vscode.MarkdownString(vscode.l10n.t('Pull requests for query: `{0}`', _categoryQuery));
 		} else {
@@ -299,7 +294,6 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 				let response: ItemsResponseResult<PullRequestModel>;
 				switch (this.type) {
 					case PRType.All:
-					case PRType.NotApprovedByViewer:
 						response = await this._prsTreeModel.getAllPullRequests(this.folderRepoManager, fetchNextPage);
 						break;
 					case PRType.Query:
@@ -342,9 +336,8 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 			}
 		}
 
-		const listed = Array.from(this.prs.values()).filter(pr => this.type !== PRType.NotApprovedByViewer || this._prsTreeModel.awaitsViewerApproval(pr));
-		if (listed.length > 0 || (this.prs.size > 0 && (hasMorePages || hasUnsearchedRepositories))) {
-			const nodes: (PRNode | PRCategoryActionNode)[] = listed.map(
+		if (this.prs.size > 0) {
+			const nodes: (PRNode | PRCategoryActionNode)[] = Array.from(this.prs.values()).map(
 				prItem => new PRNode(this, this.folderRepoManager, prItem, this.type === PRType.LocalPullRequest, this._notificationProvider, this._prsTreeModel),
 			);
 			if (hasMorePages) {

@@ -1023,23 +1023,17 @@ describe('GitHubRepository', function () {
 
 		it('reports the decision of the reviewers without a rule that requires reviews', async function () {
 			const query = sinon.stub(repo, 'query');
-			const outcome = async (...reviews: ['APPROVED' | 'CHANGES_REQUESTED' | 'DISMISSED', viewerDidAuthor: boolean][]) => {
+			const decision = async (...states: ('APPROVED' | 'CHANGES_REQUESTED' | 'DISMISSED')[]) => {
 				const result = response([]);
-				result.data.repository!.pullRequest.latestOpinionatedReviews = { nodes: reviews.map(([state, viewerDidAuthor]) => ({ state, viewerDidAuthor })) };
+				result.data.repository!.pullRequest.latestOpinionatedReviews = { nodes: states.map(state => ({ state })) };
 				query.resolves(result);
 				return (await repo.getStatusChecks(1))[2];
 			};
 
-			assert.deepStrictEqual(await outcome(), { decision: undefined, awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', awaitsViewerApproval: false });
-			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', awaitsViewerApproval: false });
-
-			const own = response([]);
-			own.data.repository!.pullRequest.viewerDidAuthor = true;
-			query.resolves(own);
-			assert.strictEqual((await repo.getStatusChecks(1))[2]?.awaitsViewerApproval, false);
+			assert.strictEqual(await decision(), undefined);
+			assert.strictEqual(await decision('DISMISSED'), undefined);
+			assert.strictEqual(await decision('APPROVED'), 'approved');
+			assert.strictEqual(await decision('APPROVED', 'CHANGES_REQUESTED'), 'changesRequested');
 		});
 
 		it('does not offer to approve workflow runs that are waiting for something else', async function () {
