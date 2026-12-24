@@ -696,6 +696,49 @@ export function AddComment({
 	);
 }
 
+/**
+ * Reviews the pull request from the top of the overview, without scrolling to the comment form below the timeline. It
+ * approves unless another action is chosen from its menu. Like that form, it submits the comment that is typed there,
+ * which is cleared once a review is submitted.
+ */
+export function ReviewButton({ pr }: { pr: PullRequest }): JSX.Element | null {
+	const { submitReview, openOnGitHub } = useContext(PullRequestContext);
+	const [pending, run] = usePendingAction<ReviewType>();
+
+	if (pr.isIssue || pr.isAuthor || pr.state !== GithubItemStateEnum.Open) {
+		return null;
+	}
+
+	const comment = pr.pendingCommentText ?? '';
+	const addAttestation = !!pr.pendingAttestation;
+	const submitAction = async (action: ReviewType): Promise<void> => {
+		if (pr.continueOnGitHub && action !== ReviewType.Comment) {
+			await openOnGitHub();
+			return;
+		}
+		await run(action, () => submitReview(action, comment, action === ReviewType.Approve && addAttestation));
+	};
+	const availableActions = pr.continueOnGitHub ? DOT_COM_COMMENT_METHODS : COMMENT_METHODS;
+	const submitting = pending ?? pr.pendingReviewType;
+	const isEmpty = !comment.trim() && !pr.hasReviewDraft;
+
+	return (
+		<ContextDropdown
+			optionsContext={() => makeCommentMenuContext(pr.owner, pr.repo, pr.number, availableActions, pr.pendingCommentText, isEmpty, addAttestation)}
+			defaultAction={() => submitAction(ReviewType.Approve)}
+			defaultOptionLabel={() => reviewButtonLabel(ReviewType.Approve, availableActions, submitting)}
+			defaultOptionValue={() => ReviewType.Approve}
+			defaultOptionTitle={comment.trim() ? 'Approve with the comment typed below' : undefined}
+			allOptions={() => reviewOptions(availableActions, submitting, submitAction, isEmpty, false)}
+			optionsTitle='Submit pull request review'
+			disabled={!!pending || pr.busy}
+			hasSingleAction={false}
+			spreadable={false}
+			isSecondary={true}
+		/>
+	);
+}
+
 const REVIEW_PROGRESS: Record<ReviewType, string> = {
 	[ReviewType.Comment]: 'Commenting...',
 	[ReviewType.Approve]: 'Approving...',
@@ -737,6 +780,12 @@ function commentMethods(isIssue: boolean) {
 
 const ISSUE_COMMENT_METHODS = {
 	comment: 'Comment',
+};
+
+const DOT_COM_COMMENT_METHODS = {
+	...ISSUE_COMMENT_METHODS,
+	approve: 'Approve on github.com',
+	requestChanges: 'Request changes on github.com',
 };
 
 const COMMENT_METHODS = {

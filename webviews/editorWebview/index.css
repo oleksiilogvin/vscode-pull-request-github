@@ -1405,6 +1405,29 @@ small-button {
 	padding: 0 5px;
 }
 
+/* Whether the pull request is approved, next to the button to approve it. */
+.review-decision {
+	display: flex;
+	align-items: center;
+	align-self: center;
+	gap: 4px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-decision.approved {
+	color: var(--vscode-issues-open);
+	font-weight: 600;
+}
+
+.review-decision.changes-requested {
+	color: var(--vscode-errorForeground);
+	font-weight: 600;
+}
+
+.review-decision .icon svg path {
+	fill: currentColor;
+}
+
 .header-actions {
 	display: flex;
 	gap: 8px;

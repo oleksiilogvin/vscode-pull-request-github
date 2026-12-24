@@ -2265,6 +2265,72 @@ describe('Overview', function () {
 			assert.strictEqual(context.pr?.pendingCommentText, '', 'the comment was submitted');
 		});
 
+		it('approves from the top of the overview with the comment typed below', async function () {
+			let submitReview: SinonStub | undefined;
+			let finish!: () => void;
+			const { out } = renderEditor(new PullRequestBuilder().isAuthor(false).pendingCommentText('Looks good').build(), context => {
+				submitReview = sinon.stub(context, 'submitReview').returns(new Promise<void>(resolve => { finish = resolve; }));
+			});
+			const approve = out.container.querySelector<HTMLButtonElement>('.header-actions button[value="approve"]')!;
+			assert.strictEqual(approve.textContent, 'Approve');
+
+			fireEvent.click(approve);
+			assert.strictEqual(approve.textContent, 'Approving...');
+			assert.strictEqual(approve.disabled, true);
+			assert.deepStrictEqual(submitReview?.args, [['approve', 'Looks good', false]]);
+
+			finish();
+			await wait(() => assert.strictEqual(approve.disabled, false));
+		});
+
+		it('offers the other review actions in the menu of the button at the top once there is something to submit', function () {
+			// Each has its own number, since the comment typed for a pull request is kept when it is shown again.
+			for (const [number, comment, expected] of [[1, '', false], [2, 'Please change this', true]] as const) {
+				const { out } = renderEditor(new PullRequestBuilder().number(number).isAuthor(false).pendingCommentText(comment).build());
+				const menu = JSON.parse(out.container.querySelector('.header-actions .split-right[title="Submit pull request review"]')!.getAttribute('data-vscode-context')!);
+				assert.strictEqual(menu['github:reviewCommentApprove'], true);
+				assert.strictEqual(!!menu['github:reviewCommentCommentEnabled'], expected);
+				assert.strictEqual(!!menu['github:reviewRequestChangesEnabled'], expected);
+				assert.strictEqual(menu.body, comment);
+				cleanup();
+			}
+		});
+
+		it('only offers to review at the top for open pull requests of others', function () {
+			const cases: [string, PullRequest, boolean][] = [
+				['by someone else', new PullRequestBuilder().isAuthor(false).build(), true],
+				['by the viewer', new PullRequestBuilder().isAuthor(true).build(), false],
+				['merged', new PullRequestBuilder().isAuthor(false).state(GithubItemStateEnum.Merged).build(), false],
+				['an issue', new PullRequestBuilder().isAuthor(false).isIssue(true).build(), false],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.strictEqual(!!out.container.querySelector('.header-actions button[value="approve"]'), expected, description);
+				cleanup();
+			}
+		});
+
+		it('shows at the top who approved or requested changes', function () {
+			const review = (id: number, login: string, state: ReviewEvent['state']): ReviewEvent =>
+				({ ...reviewed(false), id, comments: [], reviewThreads: {}, state, user: new AccountBuilder().login(login).build() });
+			const cases: [string, PullRequest, string[]][] = [
+				['no reviews', new PullRequestBuilder().build(), ['Not approved yet']],
+				['only a comment', new PullRequestBuilder().events([review(1, 'ann', 'COMMENTED')]).build(), ['Not approved yet']],
+				['approved, then commented', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'ann', 'COMMENTED')]).build(), ['Approved by ann']],
+				['approved by two', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'bob', 'APPROVED')]).build(), ['Approved by ann, bob']],
+				['approved after changes were requested', new PullRequestBuilder().events([review(1, 'ann', 'CHANGES_REQUESTED'), review(2, 'ann', 'APPROVED')]).build(), ['Approved by ann']],
+				['approved by one, changes requested by another', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'bob', 'CHANGES_REQUESTED')]).build(), ['Approved by ann', 'Changes requested by bob']],
+				['a dismissed approval', new PullRequestBuilder().events([review(1, 'ann', 'DISMISSED')]).build(), ['Not approved yet']],
+				['merged without reviews', new PullRequestBuilder().state(GithubItemStateEnum.Merged).build(), []],
+				['an issue', new PullRequestBuilder().isIssue(true).build(), []],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.deepStrictEqual([...out.container.querySelectorAll('.header-actions .review-decision')].map(element => element.textContent), expected, description);
+				cleanup();
+			}
+		});
+
 		it('says what a review submitted from the context menu submits until it is submitted', function () {
 			const { context, out } = renderEditor(new PullRequestBuilder().isAuthor(false).build());
 			const submit = out.container.querySelector<HTMLButtonElement>('#comment-form .split-left')!;
