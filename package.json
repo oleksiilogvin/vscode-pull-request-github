@@ -298,6 +298,30 @@
 					"scope": "application",
 					"description": "%githubPullRequests.bypassRulesByDefault.description%"
 				},
+				"githubPullRequests.quickComments": {
+					"type": "array",
+					"default": [],
+					"scope": "application",
+					"description": "%githubPullRequests.quickComments.description%",
+					"items": {
+						"type": "object",
+						"properties": {
+							"label": {
+								"type": "string",
+								"description": "%githubPullRequests.quickComments.label.description%"
+							},
+							"comment": {
+								"type": "string",
+								"description": "%githubPullRequests.quickComments.comment.description%"
+							}
+						},
+						"required": [
+							"label",
+							"comment"
+						],
+						"additionalProperties": false
+					}
+				},
 				"githubPullRequests.showInSCM": {
 					"type": "boolean",
 					"default": false,

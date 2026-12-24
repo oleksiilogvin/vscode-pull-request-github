@@ -13,7 +13,7 @@ import { AuthorLink, Avatar } from './user';
 import { copilotEventToStatus, CopilotPRStatus, mostRecentCopilotEvent } from '../../src/common/copilot';
 import { CopilotStartedEvent, EventType, ReviewStateValue, SessionLinkInfo, TimelineEvent } from '../../src/common/timelineEvent';
 import { GithubItemStateEnum, PullRequestStack, StateReason } from '../../src/github/interface';
-import { BaseContext, CodingAgentContext, OverviewContext, OverviewItemPreview, PullRequest } from '../../src/github/views';
+import { BaseContext, CodingAgentContext, OverviewContext, OverviewItemPreview, PullRequest, QuickComment } from '../../src/github/views';
 import { EDIT_TITLE_BUTTON_ID } from '../common/constants';
 import PullRequestContext from '../common/context';
 import { useBusyAction, usePendingAction, useStateProp } from '../common/hooks';
@@ -71,6 +71,7 @@ export function Header(pr: PullRequest) {
 					number={number}
 				>
 					<ReviewButton pr={pr} />
+					<QuickComments pr={pr} />
 					{!isIssue ? <ReviewDecision events={events} isOpen={state === GithubItemStateEnum.Open} /> : null}
 				</ButtonGroup>
 				<CancelCodingAgentButton canEdit={canEdit} codingAgentEvent={codingAgentEvent} />
@@ -210,6 +211,24 @@ export function ViewChangesButton(): JSX.Element {
 		<button title={isBusy ? 'Opening Changes...' : 'View Changes'} onClick={() => run(viewChanges)} disabled={isBusy} className="icon-button"
 			aria-label={isBusy ? 'Opening Pull Request Changes...' : 'View Pull Request Changes'}>
 			{isBusy ? loadingIcon : diffMultipleIcon}
+		</button>
+	);
+}
+
+function QuickComments({ pr }: { pr: PullRequest }): JSX.Element | null {
+	if (pr.isIssue || pr.state !== GithubItemStateEnum.Open) {
+		return null;
+	}
+	return <>{pr.quickComments?.map((quickComment, index) => <QuickCommentButton key={index} {...quickComment} />)}</>;
+}
+
+function QuickCommentButton({ label, comment }: QuickComment): JSX.Element {
+	const { postQuickComment } = useContext(PullRequestContext);
+	const [isPosting, run] = useBusyAction();
+
+	return (
+		<button title={`Comment "${comment}"`} onClick={() => run(() => postQuickComment(comment))} disabled={isPosting} className="secondary">
+			{isPosting ? 'Posting...' : label}
 		</button>
 	);
 }

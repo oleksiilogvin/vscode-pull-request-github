@@ -38,6 +38,7 @@ export const SET_AUTO_MERGE = 'setAutoMerge';
 export const SHOW_PULL_REQUEST_NUMBER_IN_TREE = 'showPullRequestNumberInTree';
 export const DEFAULT_MERGE_METHOD = 'defaultMergeMethod';
 export const BYPASS_RULES_BY_DEFAULT = 'bypassRulesByDefault';
+export const QUICK_COMMENTS = 'quickComments';
 export const DEFAULT_DELETION_METHOD = 'defaultDeletionMethod';
 export const SELECT_LOCAL_BRANCH = 'selectLocalBranch';
 export const SELECT_REMOTE = 'selectRemote';

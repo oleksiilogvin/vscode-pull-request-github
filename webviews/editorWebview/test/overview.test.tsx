@@ -2310,6 +2310,48 @@ describe('Overview', function () {
 			}
 		});
 
+		it('posts a configured comment from the top of the overview and leaves the typed one alone', async function () {
+			let postMessage: SinonStub | undefined;
+			let finish!: () => void;
+			const pr = new PullRequestBuilder().number(3).isAuthor(true).pendingCommentText('Not finished').quickComments([{ label: 'Request Review', comment: '@bot review' }]).build();
+			const { context, out } = renderEditor(pr, context => {
+				postMessage = sinon.stub(context, 'postMessage').returns(new Promise<void>(resolve => { finish = resolve; }));
+			});
+			const button = out.getByText('Request Review') as HTMLButtonElement;
+
+			fireEvent.click(button);
+			assert.strictEqual(button.disabled, true);
+			assert.strictEqual(button.textContent, 'Posting...');
+			assert.deepStrictEqual(postMessage?.lastCall.args, [{ command: 'pr.post-quick-comment', args: { body: '@bot review' } }]);
+
+			finish();
+			await wait(() => assert.strictEqual(button.disabled, false));
+			assert.strictEqual(context.pr?.pendingCommentText, 'Not finished');
+		});
+
+		it('only offers the configured comments on open pull requests', function () {
+			const quickComments = [{ label: 'First', comment: 'one' }, { label: 'Second', comment: 'two' }];
+			const cases: [string, PullRequest, number][] = [
+				['open', new PullRequestBuilder().quickComments(quickComments).build(), 2],
+				['none configured', new PullRequestBuilder().build(), 0],
+				['merged', new PullRequestBuilder().state(GithubItemStateEnum.Merged).quickComments(quickComments).build(), 0],
+				['an issue', new PullRequestBuilder().isIssue(true).quickComments(quickComments).build(), 0],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.strictEqual(out.container.querySelectorAll('.header-actions button[title^="Comment "]').length, expected, description);
+				cleanup();
+			}
+		});
+
+		it('shows the comment form above the timeline', function () {
+			const { out } = renderEditor(new PullRequestBuilder().events([
+				{ id: '1', event: EventType.ReadyForReview, actor: new AccountBuilder().build(), createdAt: '2026-01-01T10:00:00Z' },
+			]).build());
+			const form = out.container.querySelector('#comment-form')!;
+			assert(form.compareDocumentPosition(out.getByText(/marked this pull request as ready for review/)) & Node.DOCUMENT_POSITION_FOLLOWING);
+		});
+
 		it('shows at the top who approved or requested changes', function () {
 			const review = (id: number, login: string, state: ReviewEvent['state']): ReviewEvent =>
 				({ ...reviewed(false), id, comments: [], reviewThreads: {}, state, user: new AccountBuilder().login(login).build() });

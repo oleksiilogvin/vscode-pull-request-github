@@ -3419,6 +3419,25 @@ describe('PullRequestOverview', function () {
 			});
 		}
 
+		it('posts a quick comment on the pull request and replies once the timeline shows it', async function () {
+			const createIssueComment = sinon.stub(model, 'createIssueComment').resolves();
+
+			await panel._onDidReceiveMessage({ req: 'comment', command: 'pr.post-quick-comment', args: { body: '@bot review' } });
+
+			assert(createIssueComment.calledOnceWithExactly('@bot review'));
+			assert.deepStrictEqual(sent, ['timeline', 'reply:comment']);
+		});
+
+		it('reports a quick comment that could not be posted', async function () {
+			sinon.stub(model, 'createIssueComment').rejects(new Error('No access'));
+			const showError = vscode.window.showErrorMessage as SinonStub;
+
+			await panel._onDidReceiveMessage({ req: 'comment', command: 'pr.post-quick-comment', args: { body: '@bot review' } });
+
+			assert.match(showError.lastCall.args[0], /No access/);
+			assert.deepStrictEqual(sent, ['reply:comment']);
+		});
+
 		it('never goes back to an older timeline when refreshes finish out of order', async function () {
 			sinon.stub(model, 'removeLabel').resolves();
 

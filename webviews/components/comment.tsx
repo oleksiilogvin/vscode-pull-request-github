@@ -697,7 +697,7 @@ export function AddComment({
 }
 
 /**
- * Reviews the pull request from the top of the overview, without scrolling to the comment form below the timeline. It
+ * Reviews the pull request from the top of the overview, without scrolling to the comment form. It
  * approves unless another action is chosen from its menu. Like that form, it submits the comment that is typed there,
  * which is cleared once a review is submitted.
  */

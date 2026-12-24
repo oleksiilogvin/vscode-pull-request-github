@@ -266,7 +266,7 @@ const Main = ({ pr, showStatusChecks }: { pr: PullRequest; showStatusChecks: boo
 		<div id="description">
 			<CommentView isPRDescription comment={pr} />
 		</div>
-		<Timeline events={pr.events} isIssue={pr.isIssue} />
 		<AddComment {...pr} />
+		<Timeline events={pr.events} isIssue={pr.isIssue} />
 	</div>
 );

@@ -146,6 +146,8 @@ export interface PullRequest extends Issue {
 	canBypassRules?: boolean;
 	/** Whether bypassing the rules is chosen until the user undoes it. */
 	bypassRulesByDefault?: boolean;
+	/** The comments that a button at the top of the overview posts. */
+	quickComments?: QuickComment[];
 	autoMergeMethod?: MergeMethod;
 	/** Use null to clear a previous value in serialized webview updates. */
 	mergeQueueMethod: MergeMethod | undefined | null;
@@ -193,6 +195,16 @@ export interface SubmitReviewReply {
 	additionalEvents?: TimelineEvent[];
 	reviewedEvent: ReviewEvent | CommentEvent;
 	reviewers?: ReviewState[];
+}
+
+/** A comment that the user configured a button for. */
+export interface QuickComment {
+	label: string;
+	comment: string;
+}
+
+export interface PostQuickCommentArgs {
+	body: string;
 }
 
 export interface SubmitReviewArgs {
