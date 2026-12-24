@@ -876,11 +876,12 @@ function canMergeByBypassingRules(pr: PullRequest): boolean {
 }
 
 /**
- * Offers to merge without waiting for requirements to be met. It takes a deliberate choice, and replaces the actions
- * that wait for the requirements while it is chosen.
+ * Offers to merge without waiting for requirements to be met. It is only chosen from the start when the user's settings
+ * say so, and replaces the actions that wait for the requirements while it is chosen.
  */
 const BypassRules = ({ pr, children }: { pr: PullRequest; children: React.ReactNode }) => {
-	const [bypass, setBypass] = useState(false);
+	// Auto-merge that is already enabled stays in view, so that it isn't overlooked.
+	const [bypass, setBypass] = useState(!!pr.bypassRulesByDefault && !pr.autoMerge);
 	return <>
 		{bypass ? null : children}
 		<div className="automerge-section bypass-rules-section">

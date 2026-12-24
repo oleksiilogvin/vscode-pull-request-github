@@ -292,6 +292,12 @@
 					"default": "merge",
 					"description": "%githubPullRequests.defaultMergeMethod.description%"
 				},
+				"githubPullRequests.bypassRulesByDefault": {
+					"type": "boolean",
+					"default": false,
+					"scope": "application",
+					"description": "%githubPullRequests.bypassRulesByDefault.description%"
+				},
 				"githubPullRequests.showInSCM": {
 					"type": "boolean",
 					"default": false,

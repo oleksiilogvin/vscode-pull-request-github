@@ -47,6 +47,7 @@
 	"githubPullRequests.queries.assignedToMe": "Assigned To Me",
 	"githubPullRequests.queries.createdByMe": "Created By Me",
 	"githubPullRequests.defaultMergeMethod.description": "The method to use when merging pull requests.",
+	"githubPullRequests.bypassRulesByDefault.description": "Select the option to merge without waiting for requirements to be met by default, on pull requests where you can bypass the rules of the base branch. Merging still asks to confirm.",
 	"githubPullRequests.notifications.description": "If GitHub notifications should be shown to the user.",
 	"githubPullRequests.fileListLayout.description": "The layout to use when displaying changed files list.",
 	"githubPullRequests.hideViewedFiles.description": "Hide files that have been marked as viewed in the pull request changes tree.",

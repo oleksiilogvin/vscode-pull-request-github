@@ -56,7 +56,7 @@ import { commands, contexts } from '../common/executeCommands';
 import { openWithDefaultExternalOpener } from '../common/externalUri';
 import { disposeAll } from '../common/lifecycle';
 import Logger from '../common/logger';
-import { CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
+import { BYPASS_RULES_BY_DEFAULT, CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { EventType, ReviewEvent, SessionLinkInfo, TimelineEvent } from '../common/timelineEvent';
 import { toOpenIssueWebviewUri, toOpenPullRequestWebviewUri } from '../common/uri';
@@ -690,6 +690,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				autoMerge: pullRequest.autoMerge,
 				allowAutoMerge: pullRequest.allowAutoMerge,
 				canBypassRules: pullRequest.canBypassRules,
+				bypassRulesByDefault: vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(BYPASS_RULES_BY_DEFAULT, false),
 				autoMergeMethod: pullRequest.autoMergeMethod,
 				mergeQueueMethod: undefined,
 				mergeQueueEntry: pullRequest.mergeQueueEntry,

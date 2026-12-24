@@ -208,6 +208,23 @@ describe('Bypassing the rules of the base branch', function () {
 		assert.strictEqual((view.getByLabelText(BYPASS_LABEL) as HTMLInputElement).checked, false);
 	});
 
+	it('is chosen from the start when the setting says so', function () {
+		const view = renderSection(blocked().bypassRulesByDefault(true).build());
+
+		assert.strictEqual((view.getByLabelText(BYPASS_LABEL) as HTMLInputElement).checked, true);
+		assert(view.getByText('Bypass Rules and Merge (Squash)'));
+
+		fireEvent.click(view.getByLabelText(BYPASS_LABEL));
+		assert(view.getByLabelText(AUTO_MERGE_LABEL));
+	});
+
+	it('is not chosen from the start when auto-merge is already enabled', function () {
+		const view = renderSection({ ...blocked().bypassRulesByDefault(true).build(), autoMerge: true });
+
+		assert.strictEqual((view.getByLabelText(BYPASS_LABEL) as HTMLInputElement).checked, false);
+		assert.strictEqual((view.getByLabelText(AUTO_MERGE_LABEL) as HTMLInputElement).checked, true);
+	});
+
 	it('merges directly rather than through the merge queue', function () {
 		const view = renderSection(blocked().mergeQueueMethod('squash').build());
 

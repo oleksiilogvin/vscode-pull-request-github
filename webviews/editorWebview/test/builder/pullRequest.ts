@@ -54,6 +54,7 @@ export const PullRequestBuilder = createBuilderClass<PullRequest>()({
 	mergeMethodsAvailability: { default: { merge: true, squash: true, rebase: true } },
 	allowAutoMerge: { default: false },
 	canBypassRules: { default: undefined },
+	bypassRulesByDefault: { default: undefined },
 	mergeQueueEntry: { default: undefined },
 	mergeQueueMethod: { default: undefined },
 	canUpdateBranch: { default: false },
