@@ -1306,6 +1306,9 @@ export interface GetChecksResponse {
 			latestReviews: {
 				nodes: ChecksReviewNode[];
 			};
+			latestOpinionatedReviews?: {
+				nodes: { state: ChecksReviewNode['state']; viewerDidAuthor: boolean }[];
+			} | null;
 			reviewsRequestingChanges: {
 				nodes: ChecksReviewNode[];
 			};

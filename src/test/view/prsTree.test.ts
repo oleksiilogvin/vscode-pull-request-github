@@ -19,10 +19,11 @@ import { MockExtensionContext } from '../mocks/mockExtensionContext';
 import { MockRepository } from '../mocks/mockRepository';
 import { MockCommandRegistry } from '../mocks/mockCommandRegistry';
 import { mockTreeViewWorkbench } from '../mocks/mockTreeViewWorkbench';
+import { CopilotWorkingStatus } from '../../github/githubRepository';
 import { MockGitHubRepository } from '../mocks/mockGitHubRepository';
 import { PullRequestGitHelper } from '../../github/pullRequestGitHelper';
 import { PullRequestModel } from '../../github/pullRequestModel';
-import { convertRESTPullRequestToRawPullRequest, parseGraphQLPullRequest } from '../../github/utils';
+import { convertRESTPullRequestToRawPullRequest, parseGraphQLPullRequest, UnsatisfiedChecks } from '../../github/utils';
 import { PullRequestBuilder } from '../builders/rest/pullRequestBuilder';
 import { PRNode } from '../../view/treeNodes/pullRequestNode';
 import { CategoryTreeNode, PRCategoryActionNode, PRCategoryActionType } from '../../view/treeNodes/categoryNode';
@@ -36,7 +37,7 @@ import { AuthProvider, GitHubServerType } from '../../common/authentication';
 import * as configuration from '../../authentication/configuration';
 import { GitHubManager } from '../../authentication/githubServer';
 import { DataUri } from '../../common/uri';
-import { GithubItemStateEnum, IAccount, ITeam, PRType, PullRequestMergeability } from '../../github/interface';
+import { GithubItemStateEnum, IAccount, ITeam, PRType, PullRequestMergeability, PullRequestReviewDecision } from '../../github/interface';
 import { asPromise } from '../../common/utils';
 import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { MockThemeWatcher } from '../mocks/mockThemeWatcher';
@@ -963,6 +964,35 @@ describe('GitHub Pull Requests view', function () {
 				await githubRepository.ensureCommentsController();
 				onDidChangeTreeData = sinon.spy();
 				context.subscriptions.push(provider.onDidChangeTreeData(onDidChangeTreeData));
+			});
+
+			it('hides the pull requests that the viewer approved, except from the local branches', async function () {
+				const hidden = sinon.stub(prsTreeModel, 'isHidden').callsFake(pr => pr === pullRequest);
+				const rows = async (category: CategoryTreeNode) => (await category.getChildren()).map(node => node instanceof PRNode ? node.pullRequestModel.number : 'none');
+
+				assert.deepStrictEqual(await rows(allCategory), [2]);
+				assert.deepStrictEqual(await rows(localCategory), [1, 2]);
+
+				hidden.callsFake(() => true);
+				assert.deepStrictEqual(await rows(allCategory), ['none']);
+			});
+
+			it('marks the pull requests that are approved or need changes', async function () {
+				sinon.stub(DataUri, 'avatarCirclesAsImageDataUris').resolves([undefined]);
+				sinon.stub(PullRequestModel.prototype, 'copilotWorkingStatus').resolves(CopilotWorkingStatus.NotCopilotIssue);
+				const cached = sinon.stub(prsTreeModel, 'cachedPRStatus');
+				const [node] = await allCategory.getChildren();
+				assert(node instanceof PRNode);
+				const row = async (reviewDecision: PullRequestReviewDecision | undefined) => {
+					cached.returns({ pullRequest: node.pullRequestModel, status: UnsatisfiedChecks.None, reviewDecision });
+					const item = await node.getTreeItem();
+					const label = (item.label as vscode.TreeItemLabel2).label as vscode.MarkdownString;
+					return [label.value, item.accessibilityInformation?.label];
+				};
+
+				const [label, accessible] = await row(undefined);
+				assert.deepStrictEqual(await row('approved'), [`$(thumbsup) ${label}`, `${accessible}, approved`]);
+				assert.deepStrictEqual(await row('changesRequested'), [`$(request-changes) ${label}`, `${accessible}, changes requested`]);
 			});
 
 			it('refreshes once when the manual Refresh command clears the cache', async function () {

@@ -1021,6 +1021,22 @@ describe('GitHubRepository', function () {
 			]);
 		});
 
+		it('reports the decision of the reviewers without a rule that requires reviews', async function () {
+			const query = sinon.stub(repo, 'query');
+			const outcome = async (...reviews: ['APPROVED' | 'CHANGES_REQUESTED' | 'DISMISSED', viewerDidAuthor: boolean][]) => {
+				const result = response([]);
+				result.data.repository!.pullRequest.latestOpinionatedReviews = { nodes: reviews.map(([state, viewerDidAuthor]) => ({ state, viewerDidAuthor })) };
+				query.resolves(result);
+				return (await repo.getStatusChecks(1))[2];
+			};
+
+			assert.deepStrictEqual(await outcome(), { decision: undefined, approvedByViewer: false });
+			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, approvedByViewer: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', approvedByViewer: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', approvedByViewer: true });
+			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', approvedByViewer: true });
+		});
+
 		it('does not offer to approve workflow runs that are waiting for something else', async function () {
 			sinon.stub(repo, 'query').resolves(response([workflowSuite('Deploy', 21, 'WAITING', null)]));
 

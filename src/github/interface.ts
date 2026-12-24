@@ -137,6 +137,14 @@ export enum MergeQueueState {
 	Unmergeable
 }
 
+/** Whether reviewers approved a pull request or requested changes, whether or not the rules of its base branch require a review. */
+export type PullRequestReviewDecision = 'approved' | 'changesRequested';
+
+export interface PullRequestReviewOutcome {
+	decision: PullRequestReviewDecision | undefined;
+	approvedByViewer: boolean;
+}
+
 export interface ReviewState {
 	reviewer: IAccount | ITeam;
 	state: ReviewStateValue;

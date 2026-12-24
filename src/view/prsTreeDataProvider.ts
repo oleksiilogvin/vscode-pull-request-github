@@ -14,7 +14,7 @@ import { commands, contexts } from '../common/executeCommands';
 import { Disposable } from '../common/lifecycle';
 import Logger from '../common/logger';
 import { Remote } from '../common/remote';
-import { AUTO_REFRESH_QUERIES, FILE_LIST_LAYOUT, GITHUB_ENTERPRISE, PR_SETTINGS_NAMESPACE, PULL_REQUEST_AVATAR_DISPLAY, QUERIES, REMOTES, SCM, SHOW_PULL_REQUEST_NUMBER_IN_TREE, STRUCTURAL_DIFF_ENABLED, URI, URIS } from '../common/settingKeys';
+import { AUTO_REFRESH_QUERIES, FILE_LIST_LAYOUT, GITHUB_ENTERPRISE, HIDE_APPROVED_BY_ME, PR_SETTINGS_NAMESPACE, PULL_REQUEST_AVATAR_DISPLAY, QUERIES, REMOTES, SCM, SHOW_PULL_REQUEST_NUMBER_IN_TREE, STRUCTURAL_DIFF_ENABLED, URI, URIS } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { createPRNodeIdentifier } from '../common/uri';
 import { formatError } from '../common/utils';
@@ -141,6 +141,7 @@ export class PullRequestsTreeDataProvider extends Disposable implements vscode.T
 				this.refreshAllQueryResults(true);
 			}
 		}));
+		this._register(this.prsTreeModel.onDidChangeHiddenPullRequests(() => this.refreshAllQueryResults()));
 		this._register(vscode.commands.registerCommand('pr.refreshList', _ => {
 			this.prsTreeModel.forceClearCache();
 		}));
@@ -247,6 +248,7 @@ export class PullRequestsTreeDataProvider extends Disposable implements vscode.T
 			if (e.affectsConfiguration(`${PR_SETTINGS_NAMESPACE}.${FILE_LIST_LAYOUT}`)
 				|| e.affectsConfiguration(`${PR_SETTINGS_NAMESPACE}.${SHOW_PULL_REQUEST_NUMBER_IN_TREE}`)
 				|| e.affectsConfiguration(`${PR_SETTINGS_NAMESPACE}.${PULL_REQUEST_AVATAR_DISPLAY}`)
+				|| e.affectsConfiguration(`${PR_SETTINGS_NAMESPACE}.${HIDE_APPROVED_BY_ME}`)
 				|| e.affectsConfiguration(`${GITHUB_ENTERPRISE}.${URIS}`)
 				|| e.affectsConfiguration(`${GITHUB_ENTERPRISE}.${URI}`)
 				|| e.affectsConfiguration(`${SCM}.${STRUCTURAL_DIFF_ENABLED}`)) {

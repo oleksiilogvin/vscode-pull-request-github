@@ -30,7 +30,7 @@ import { EXTENSION_ID } from '../../constants';
 import { CredentialStore } from '../../github/credentials';
 import { GitHubServerType } from '../../common/authentication';
 import { GitHubRemote } from '../../common/remote';
-import { CheckState, GithubItemStateEnum, IAccount, IProjectItem, MergeMethod, MergeQueueState, PullRequestChecks, PullRequestMergeability, PullRequestReviewRequirement, PullRequestStack, StackablePullRequest, StackAutoMerge } from '../../github/interface';
+import { CheckState, GithubItemStateEnum, IAccount, IProjectItem, MergeMethod, MergeQueueState, PullRequestChecks, PullRequestMergeability, PullRequestStack, StackablePullRequest, StackAutoMerge } from '../../github/interface';
 import { GitHubRepository } from '../../github/githubRepository';
 import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { RepositoriesManager } from '../../github/repositoriesManager';
@@ -3528,7 +3528,7 @@ describe('PullRequestOverview', function () {
 	describe('approveWorkflowRuns', function () {
 		let panel: TestPullRequestOverviewPanel;
 		let services: ReturnType<typeof stubPanelServices>;
-		let statusChecks: SinonStub<[], Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null]>>;
+		let statusChecks: SinonStub<[], ReturnType<PullRequestModel['getStatusChecks']>>;
 		const refreshed: PullRequestChecks = { state: CheckState.Pending, statuses: [] };
 
 		function approval(runId: number) {

@@ -9,13 +9,13 @@ import { COPILOT_ACCOUNTS } from '../common/comment';
 import { copilotEventToStatus, CopilotPRStatus } from '../common/copilot';
 import { Disposable, disposeAll } from '../common/lifecycle';
 import Logger from '../common/logger';
-import { DEV_MODE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
+import { DEV_MODE, HIDE_APPROVED_BY_ME, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
 import { getReviewMode } from '../common/settingsUtils';
 import { ITelemetry } from '../common/telemetry';
 import { createPRNodeIdentifier } from '../common/uri';
 import { FolderRepositoryManager, ItemsResponseResult } from '../github/folderRepositoryManager';
 import { PullRequestChangeEvent } from '../github/githubRepository';
-import { CheckState, PRType, PullRequestChecks, PullRequestReviewRequirement } from '../github/interface';
+import { CheckState, PRType, PullRequestChecks, PullRequestReviewDecision, PullRequestReviewOutcome, PullRequestReviewRequirement } from '../github/interface';
 import { PullRequestModel } from '../github/pullRequestModel';
 import { RepositoriesManager } from '../github/repositoriesManager';
 import { extractRepoFromQuery, UnsatisfiedChecks } from '../github/utils';
@@ -28,6 +28,8 @@ export const EXPANDED_QUERIES_STATE = 'expandedQueries';
 export interface PRStatusChange {
 	pullRequest: PullRequestModel;
 	status: UnsatisfiedChecks;
+	reviewDecision?: PullRequestReviewDecision;
+	approvedByViewer?: boolean;
 }
 
 interface CachedPRs {
@@ -44,6 +46,8 @@ export class PrsTreeModel extends Disposable {
 	public readonly onDidChangePrStatus = this._onDidChangePrStatus.event;
 	private readonly _onDidChangeData: vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void> = this._register(new vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void>());
 	public readonly onDidChangeData = this._onDidChangeData.event;
+	private readonly _onDidChangeHiddenPullRequests: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
+	public readonly onDidChangeHiddenPullRequests = this._onDidChangeHiddenPullRequests.event;
 	private _expandedQueries: Set<string> | undefined;
 	private _hasLoaded: boolean = false;
 	private _onLoaded: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
@@ -120,8 +124,13 @@ export class PrsTreeModel extends Disposable {
 				}
 				needsRefresh.push(pr);
 			}
+			// Submitting a review changes the timeline. The queries stay cached, so they would not check the review again.
+			const reviewed = [...this._allCachedPRs].filter(cached => prs.some(pr => pr.model === cached && pr.event.timeline));
 			this.forceClearQueriesContainingPullRequests(stateChanged);
 			this._onDidChangeData.fire(needsRefresh);
+			if (reviewed.length) {
+				this._getChecks(reviewed).catch(e => Logger.error(`Unable to update the review decision: ${e}`, PrsTreeModel.ID));
+			}
 		}));
 
 		this._register(this._reposManager.onDidAddPullRequest(() => {
@@ -198,6 +207,15 @@ export class PrsTreeModel extends Disposable {
 		return this._queriedPullRequests.get(identifier);
 	}
 
+	private get _hidesApprovedByMe(): boolean {
+		return vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(HIDE_APPROVED_BY_ME, false);
+	}
+
+	/** Whether the setting to hide the pull requests that the viewer approved leaves this one out of the queries. */
+	public isHidden(pullRequest: PullRequestModel): boolean {
+		return this._hidesApprovedByMe && !!this.cachedPRStatus(createPRNodeIdentifier(pullRequest))?.approvedByViewer;
+	}
+
 	public forceClearCache(silent: boolean = false) {
 		this._allPullRequestsCacheGeneration++;
 		this._cachedPRs.clear();
@@ -245,7 +263,7 @@ export class PrsTreeModel extends Disposable {
 		// If there are too many pull requests then we could hit our internal rate limit
 		// or even GitHub's secondary rate limit. If there are more than 100 PRs,
 		// chunk them into 100s.
-		let checks: [PullRequestChecks | null, PullRequestReviewRequirement | null][] = [];
+		let checks: [PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?][] = [];
 		for (let i = 0; i < pullRequests.length; i += 100) {
 			const sliceEnd = (i + 100 < pullRequests.length) ? i + 100 : pullRequests.length;
 			checks.push(...await Promise.all(pullRequests.slice(i, sliceEnd).map(pullRequest => {
@@ -254,9 +272,11 @@ export class PrsTreeModel extends Disposable {
 		}
 
 		const changedStatuses: string[] = [];
+		const changedDecisions: PullRequestChangeEvent[] = [];
+		let changedApprovals = false;
 		for (let i = 0; i < pullRequests.length; i++) {
 			const pullRequest = pullRequests[i];
-			const [check, reviewRequirement] = checks[i];
+			const [check, reviewRequirement, review] = checks[i];
 			let newStatus: UnsatisfiedChecks = UnsatisfiedChecks.None;
 
 			if (reviewRequirement) {
@@ -286,12 +306,22 @@ export class PrsTreeModel extends Disposable {
 			const identifier = createPRNodeIdentifier(pullRequest);
 			const oldState = this._queriedPullRequests.get(identifier);
 			if ((oldState === undefined) || (oldState.status !== newStatus)) {
-				const newState = { pullRequest, status: newStatus };
 				changedStatuses.push(identifier);
-				this._queriedPullRequests.set(identifier, newState);
 			}
+			if (oldState?.reviewDecision !== review?.decision) {
+				changedDecisions.push({ model: pullRequest, event: {} });
+			}
+			changedApprovals ||= !!oldState?.approvedByViewer !== !!review?.approvedByViewer;
+			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, approvedByViewer: review?.approvedByViewer });
 		}
 		this._onDidChangePrStatus.fire(changedStatuses);
+		if (changedDecisions.length) {
+			// The decision is part of the label of a pull request, which a decoration change doesn't update.
+			this._onDidChangeData.fire(changedDecisions);
+		}
+		if (changedApprovals && this._hidesApprovedByMe) {
+			this._onDidChangeHiddenPullRequests.fire();
+		}
 	}
 
 	private getFolderCache(folderRepoManager: FolderRepositoryManager): Map<string | PRType.LocalPullRequest | PRType.All, CachedPRs> {

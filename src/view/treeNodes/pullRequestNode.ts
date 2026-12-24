@@ -11,10 +11,10 @@ import { getCommentingRanges } from '../../common/commentingRanges';
 import { InMemFileChange, SlimFileChange } from '../../common/file';
 import Logger from '../../common/logger';
 import { FILE_LIST_LAYOUT, LIST_HORIZONTAL_SCROLLING, PR_SETTINGS_NAMESPACE, PULL_REQUEST_AVATAR_DISPLAY, PullRequestAvatarDisplay, SHOW_PULL_REQUEST_NUMBER_IN_TREE, WORKBENCH } from '../../common/settingKeys';
-import { createPRNodeUri, DataUri, fromPRUri, Schemes } from '../../common/uri';
+import { createPRNodeIdentifier, createPRNodeUri, DataUri, fromPRUri, Schemes } from '../../common/uri';
 import { FolderRepositoryManager } from '../../github/folderRepositoryManager';
 import { CopilotWorkingStatus } from '../../github/githubRepository';
-import { GithubItemStateEnum } from '../../github/interface';
+import { GithubItemStateEnum, PullRequestReviewDecision } from '../../github/interface';
 import { IResolvedPullRequestModel, PullRequestModel } from '../../github/pullRequestModel';
 import { isStackablePullRequest } from '../../github/pullRequestStack';
 import { InMemFileChangeModel, RemoteFileChangeModel } from '../fileChangeModel';
@@ -317,6 +317,10 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 		}
 	}
 
+	private _getReviewDecision(): PullRequestReviewDecision | undefined {
+		return this._prsTreeModel.cachedPRStatus(createPRNodeIdentifier(this.pullRequestModel))?.reviewDecision;
+	}
+
 	private _getLabel(): string {
 		const currentBranchIsForThisPR = this.pullRequestModel.equals(this._folderReposManager.activePullRequest);
 		const { title, number, author, isDraft } = this.pullRequestModel;
@@ -324,6 +328,11 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 
 		if (currentBranchIsForThisPR) {
 			label += '$(check) ';
+		}
+
+		const reviewDecision = this._getReviewDecision();
+		if (reviewDecision) {
+			label += reviewDecision === 'approved' ? '$(thumbsup) ' : '$(request-changes) ';
 		}
 
 		if (
@@ -358,6 +367,8 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 		const label: vscode.TreeItemLabel2 = {
 			label: new vscode.MarkdownString(this._getLabel(), true)
 		};
+		const reviewDecision = this._getReviewDecision();
+		const reviewLabel = reviewDecision ? `, ${reviewDecision === 'approved' ? 'approved' : 'changes requested'}` : '';
 		const description = `by @${login}`;
 		const command = {
 			title: vscode.l10n.t('View Pull Request Description'),
@@ -379,7 +390,7 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 				(isStackablePullRequest(this.pullRequestModel) ? ':stackable' : ''),
 			iconPath: await this._getIcon(),
 			accessibilityInformation: {
-				label: `${isDraft ? 'Draft ' : ''}Pull request number ${number}: ${title} by ${login}`
+				label: `${isDraft ? 'Draft ' : ''}Pull request number ${number}: ${title} by ${login}${reviewLabel}`
 			},
 			resourceUri: createPRNodeUri(this.pullRequestModel, this.parent instanceof CategoryTreeNode && this.parent.isCopilot ? true : undefined),
 			command

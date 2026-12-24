@@ -235,7 +235,15 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 		}
 	}
 
+	/** Local branches are always listed, so that a pull request that is checked out can be found. */
+	private _isHidden(pullRequest: PullRequestModel): boolean {
+		return this.type !== PRType.LocalPullRequest && this._prsTreeModel.isHidden(pullRequest);
+	}
+
 	public async expandPullRequest(pullRequest: PullRequestModel, retry: boolean = true): Promise<boolean> {
+		if (this._isHidden(pullRequest)) {
+			return false;
+		}
 		if (!this._children && retry) {
 			await this.getChildren();
 			retry = false;
@@ -336,8 +344,9 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 			}
 		}
 
-		if (this.prs.size > 0) {
-			const nodes: (PRNode | PRCategoryActionNode)[] = Array.from(this.prs.values()).map(
+		const listed = Array.from(this.prs.values()).filter(pr => !this._isHidden(pr));
+		if (listed.length > 0 || (this.prs.size > 0 && (hasMorePages || hasUnsearchedRepositories))) {
+			const nodes: (PRNode | PRCategoryActionNode)[] = listed.map(
 				prItem => new PRNode(this, this.folderRepoManager, prItem, this.type === PRType.LocalPullRequest, this._notificationProvider, this._prsTreeModel),
 			);
 			if (hasMorePages) {
