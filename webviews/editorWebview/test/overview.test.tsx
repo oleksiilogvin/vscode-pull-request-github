@@ -2168,6 +2168,18 @@ describe('Overview', function () {
 		}
 	});
 
+	it('shows the checks and the merge button above the description and the comments', function () {
+		const pr = new PullRequestBuilder().build();
+		const out = render(
+			<PullRequestContext.Provider value={new PRContext(pr)}>
+				<Overview {...pr} />
+			</PullRequestContext.Provider>,
+		);
+
+		assert(out.container.querySelector('#main > #status-checks:first-child + #description'));
+		assert(out.container.querySelector('#main > #status-checks .merge-actions'));
+	});
+
 	it('applies sticky class when scrolled', function () {
 		const pr = new PullRequestBuilder().build();
 		const context = new PRContext(pr);
