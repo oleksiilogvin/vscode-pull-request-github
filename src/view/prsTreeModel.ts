@@ -9,7 +9,7 @@ import { COPILOT_ACCOUNTS } from '../common/comment';
 import { copilotEventToStatus, CopilotPRStatus } from '../common/copilot';
 import { Disposable, disposeAll } from '../common/lifecycle';
 import Logger from '../common/logger';
-import { DEV_MODE, HIDE_APPROVED_BY_ME, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
+import { DEV_MODE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
 import { getReviewMode } from '../common/settingsUtils';
 import { ITelemetry } from '../common/telemetry';
 import { createPRNodeIdentifier } from '../common/uri';
@@ -29,7 +29,7 @@ export interface PRStatusChange {
 	pullRequest: PullRequestModel;
 	status: UnsatisfiedChecks;
 	reviewDecision?: PullRequestReviewDecision;
-	approvedByViewer?: boolean;
+	awaitsViewerApproval?: boolean;
 }
 
 interface CachedPRs {
@@ -46,8 +46,8 @@ export class PrsTreeModel extends Disposable {
 	public readonly onDidChangePrStatus = this._onDidChangePrStatus.event;
 	private readonly _onDidChangeData: vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void> = this._register(new vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void>());
 	public readonly onDidChangeData = this._onDidChangeData.event;
-	private readonly _onDidChangeHiddenPullRequests: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
-	public readonly onDidChangeHiddenPullRequests = this._onDidChangeHiddenPullRequests.event;
+	private readonly _onDidChangeAwaitingApproval: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
+	public readonly onDidChangeAwaitingApproval = this._onDidChangeAwaitingApproval.event;
 	private _expandedQueries: Set<string> | undefined;
 	private _hasLoaded: boolean = false;
 	private _onLoaded: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
@@ -207,13 +207,9 @@ export class PrsTreeModel extends Disposable {
 		return this._queriedPullRequests.get(identifier);
 	}
 
-	private get _hidesApprovedByMe(): boolean {
-		return vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(HIDE_APPROVED_BY_ME, false);
-	}
-
-	/** Whether the setting to hide the pull requests that the viewer approved leaves this one out of the queries. */
-	public isHidden(pullRequest: PullRequestModel): boolean {
-		return this._hidesApprovedByMe && !!this.cachedPRStatus(createPRNodeIdentifier(pullRequest))?.approvedByViewer;
+	/** Whether the viewer may still have to approve a pull request, which includes one whose reviews are not known yet. */
+	public awaitsViewerApproval(pullRequest: PullRequestModel): boolean {
+		return this.cachedPRStatus(createPRNodeIdentifier(pullRequest))?.awaitsViewerApproval !== false;
 	}
 
 	public forceClearCache(silent: boolean = false) {
@@ -273,7 +269,7 @@ export class PrsTreeModel extends Disposable {
 
 		const changedStatuses: string[] = [];
 		const changedDecisions: PullRequestChangeEvent[] = [];
-		let changedApprovals = false;
+		let changedAwaitingApproval = false;
 		for (let i = 0; i < pullRequests.length; i++) {
 			const pullRequest = pullRequests[i];
 			const [check, reviewRequirement, review] = checks[i];
@@ -311,16 +307,17 @@ export class PrsTreeModel extends Disposable {
 			if (oldState?.reviewDecision !== review?.decision) {
 				changedDecisions.push({ model: pullRequest, event: {} });
 			}
-			changedApprovals ||= !!oldState?.approvedByViewer !== !!review?.approvedByViewer;
-			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, approvedByViewer: review?.approvedByViewer });
+			const awaitedApproval = this.awaitsViewerApproval(pullRequest);
+			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, awaitsViewerApproval: review?.awaitsViewerApproval });
+			changedAwaitingApproval ||= awaitedApproval !== this.awaitsViewerApproval(pullRequest);
 		}
 		this._onDidChangePrStatus.fire(changedStatuses);
 		if (changedDecisions.length) {
 			// The decision is part of the label of a pull request, which a decoration change doesn't update.
 			this._onDidChangeData.fire(changedDecisions);
 		}
-		if (changedApprovals && this._hidesApprovedByMe) {
-			this._onDidChangeHiddenPullRequests.fire();
+		if (changedAwaitingApproval) {
+			this._onDidChangeAwaitingApproval.fire();
 		}
 	}
 

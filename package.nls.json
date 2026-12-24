@@ -47,7 +47,7 @@
 	"githubPullRequests.queries.assignedToMe": "Assigned To Me",
 	"githubPullRequests.queries.createdByMe": "Created By Me",
 	"githubPullRequests.defaultMergeMethod.description": "The method to use when merging pull requests.",
-	"githubPullRequests.hideApprovedByMe.description": "Hide the pull requests that you approved from the pull requests view, except under Local Pull Request Branches. A pull request is listed again once your approval is dismissed.",
+	"githubPullRequests.showNotApprovedByMe.description": "Show a Not Approved By Me category in the pull requests view, with the open pull requests of others that you have not approved. A pull request is listed there again once your approval is dismissed.",
 	"githubPullRequests.bypassRulesByDefault.description": "Select the option to merge without waiting for requirements to be met by default, on pull requests where you can bypass the rules of the base branch. Merging still asks to confirm.",
 	"githubPullRequests.notifications.description": "If GitHub notifications should be shown to the user.",
 	"githubPullRequests.fileListLayout.description": "The layout to use when displaying changed files list.",

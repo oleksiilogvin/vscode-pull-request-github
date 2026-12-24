@@ -83,20 +83,26 @@ function fileNodesInViewOrder(node: TreeNode | undefined, out: FileChangeNode[] 
 	return out;
 }
 
+/** A pull request can be listed in several categories, so the row that shows its files is preferred. */
 function shownPRNode(nodes: readonly TreeNode[] | undefined, pullRequest: PullRequestModel): PRNode | undefined {
+	let collapsed: PRNode | undefined;
 	for (const node of nodes ?? []) {
 		if (node instanceof PRNode) {
 			if (node.pullRequestModel.equals(pullRequest)) {
-				return node;
+				if (node.children?.length) {
+					return node;
+				}
+				collapsed ??= node;
 			}
 		} else {
 			const found = shownPRNode(node.children, pullRequest);
-			if (found) {
+			if (found?.children?.length) {
 				return found;
 			}
+			collapsed ??= found;
 		}
 	}
-	return undefined;
+	return collapsed;
 }
 
 async function shownFileNodes(

@@ -2681,10 +2681,11 @@ export class GitHubRepository extends Disposable {
 		const decision: PullRequestReviewDecision | undefined = opinions.some(review => review.state === 'CHANGES_REQUESTED')
 			? 'changesRequested'
 			: opinions.some(review => review.state === 'APPROVED') ? 'approved' : undefined;
-		const approvedByViewer = opinions.some(review => review.state === 'APPROVED' && review.viewerDidAuthor);
+		const awaitsViewerApproval = !result.data.repository.pullRequest.viewerDidAuthor
+			&& !opinions.some(review => review.state === 'APPROVED' && review.viewerDidAuthor);
 
 		Logger.debug('Get Status Checks - done', this.id);
-		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, approvedByViewer }];
+		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, awaitsViewerApproval }];
 	}
 
 	mapStateAsCheckState(state: string | null | undefined): CheckState {

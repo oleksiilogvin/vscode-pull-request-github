@@ -12,7 +12,7 @@ import { CopilotPRStatus } from '../../common/copilot';
 import Logger from '../../common/logger';
 import { Protocol } from '../../common/protocol';
 import { GitHubRemote } from '../../common/remote';
-import { DEV_MODE, HIDE_APPROVED_BY_ME, PR_SETTINGS_NAMESPACE, QUERIES } from '../../common/settingKeys';
+import { DEV_MODE, PR_SETTINGS_NAMESPACE, QUERIES } from '../../common/settingKeys';
 import { createPRNodeIdentifier } from '../../common/uri';
 import { CopilotPRWatcher } from '../../github/copilotPrWatcher';
 import { CredentialStore } from '../../github/credentials';
@@ -207,9 +207,10 @@ describe('Copilot pull request polling', function () {
 		await loaded;
 		assert.strictEqual(model.cachedPRStatus(identifier)?.reviewDecision, undefined);
 
-		statusChecks.resolves([null, null, { decision: 'approved', approvedByViewer: true }]);
-		const hidden = sinon.spy();
-		context.subscriptions.push(model.onDidChangeHiddenPullRequests(hidden));
+		statusChecks.resolves([null, null, { decision: 'approved', awaitsViewerApproval: false }]);
+		assert.strictEqual(model.awaitsViewerApproval(pr), true, 'listed until its reviews are known');
+		const awaitingApproval = sinon.spy();
+		context.subscriptions.push(model.onDidChangeAwaitingApproval(awaitingApproval));
 		const decided = new Promise<void>(resolve => {
 			const listener = model.onDidChangeData(changes => {
 				if (Array.isArray(changes) && changes[0].model === pr && model.cachedPRStatus(identifier)?.reviewDecision === 'approved') {
@@ -223,10 +224,8 @@ describe('Copilot pull request polling', function () {
 		await decided;
 
 		sinon.assert.calledTwice(statusChecks);
-		sinon.assert.notCalled(hidden);
-		assert.strictEqual(model.isHidden(pr), false, 'the setting is off');
-		settings.set(HIDE_APPROVED_BY_ME, true);
-		assert.strictEqual(model.isHidden(pr), true);
+		sinon.assert.calledOnce(awaitingApproval);
+		assert.strictEqual(model.awaitsViewerApproval(pr), false);
 	});
 
 	it('reuses a complete unchanged cache while refreshing timeline state', async function () {

@@ -1564,6 +1564,7 @@ query GetChecks($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation
@@ -1671,6 +1672,7 @@ query GetChecksWithoutSuite($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation

@@ -15,7 +15,7 @@ import { TreeNode } from "../../view/treeNodes/treeNode";
 export class MockPrsTreeModel implements Partial<PrsTreeModel> {
 	onDidChangeCopilotStates: Event<void> = new EventEmitter<void>().event;
 	onDidChangeCopilotNotifications: Event<PullRequestModel[]> = new EventEmitter<PullRequestModel[]>().event;
-	onDidChangeHiddenPullRequests: Event<void> = new EventEmitter<void>().event;
+	onDidChangeAwaitingApproval: Event<void> = new EventEmitter<void>().event;
 	clearCopilotCaches(): false | undefined {
 		throw new Error("Method not implemented.");
 	}
@@ -47,8 +47,8 @@ export class MockPrsTreeModel implements Partial<PrsTreeModel> {
 	public forceClearCache(): void {
 		throw new Error("Method not implemented.");
 	}
-	public isHidden(_pullRequest: PullRequestModel): boolean {
-		return false;
+	public awaitsViewerApproval(_pullRequest: PullRequestModel): boolean {
+		return true;
 	}
 	public hasPullRequest(pr: PullRequestModel): boolean {
 		throw new Error("Method not implemented.");

@@ -43,9 +43,10 @@ import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { MockThemeWatcher } from '../mocks/mockThemeWatcher';
 import { PrsTreeModel } from '../../view/prsTreeModel';
 import { TreeNode } from '../../view/treeNodes/treeNode';
+import { WorkspaceFolderNode } from '../../view/treeNodes/workspaceFolderNode';
 import { escapeMarkdownText } from '../../github/markdownUtils';
 import { mockEnterpriseUris } from '../mocks/mockEnterpriseUris';
-import { AUTO_REFRESH_QUERIES, PR_SETTINGS_NAMESPACE } from '../../common/settingKeys';
+import { AUTO_REFRESH_QUERIES, PR_SETTINGS_NAMESPACE, SHOW_NOT_APPROVED_BY_ME } from '../../common/settingKeys';
 
 describe('GitHub Pull Requests view', function () {
 	let sinon: SinonSandbox;
@@ -966,15 +967,26 @@ describe('GitHub Pull Requests view', function () {
 				context.subscriptions.push(provider.onDidChangeTreeData(onDidChangeTreeData));
 			});
 
-			it('hides the pull requests that the viewer approved, except from the local branches', async function () {
-				const hidden = sinon.stub(prsTreeModel, 'isHidden').callsFake(pr => pr === pullRequest);
+			it('lists the pull requests that the viewer has not approved in a category of their own', async function () {
+				const getConfiguration = vscode.workspace.getConfiguration;
+				sinon.stub(vscode.workspace, 'getConfiguration').callsFake((section, scope) => {
+					const configuration = getConfiguration(section, scope);
+					return section === PR_SETTINGS_NAMESPACE
+						? { ...configuration, get: (key: string, fallback?: unknown) => key === SHOW_NOT_APPROVED_BY_ME ? true : configuration.get(key, fallback) } as vscode.WorkspaceConfiguration
+						: configuration;
+				});
+				const awaits = sinon.stub(prsTreeModel, 'awaitsViewerApproval').callsFake(pr => pr !== pullRequest);
+				const categories = await WorkspaceFolderNode.getCategoryTreeNodes(folderManager, telemetry, provider, mockNotificationsManager as NotificationsManager, context, prsTreeModel);
+				context.subscriptions.push(...categories);
+				assert.deepStrictEqual(categories.slice(-2).map(category => category.label), ['Not Approved By Me', 'All Open']);
+				const [notApproved] = categories.slice(-2);
 				const rows = async (category: CategoryTreeNode) => (await category.getChildren()).map(node => node instanceof PRNode ? node.pullRequestModel.number : 'none');
 
-				assert.deepStrictEqual(await rows(allCategory), [2]);
-				assert.deepStrictEqual(await rows(localCategory), [1, 2]);
+				assert.deepStrictEqual(await rows(notApproved), [2]);
+				assert.deepStrictEqual(await rows(allCategory), [1, 2]);
 
-				hidden.callsFake(() => true);
-				assert.deepStrictEqual(await rows(allCategory), ['none']);
+				awaits.callsFake(() => false);
+				assert.deepStrictEqual(await rows(notApproved), ['none']);
 			});
 
 			it('marks the pull requests that are approved or need changes', async function () {

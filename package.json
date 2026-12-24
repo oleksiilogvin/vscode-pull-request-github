@@ -292,10 +292,10 @@
 					"default": "merge",
 					"description": "%githubPullRequests.defaultMergeMethod.description%"
 				},
-				"githubPullRequests.hideApprovedByMe": {
+				"githubPullRequests.showNotApprovedByMe": {
 					"type": "boolean",
 					"default": false,
-					"description": "%githubPullRequests.hideApprovedByMe.description%"
+					"description": "%githubPullRequests.showNotApprovedByMe.description%"
 				},
 				"githubPullRequests.bypassRulesByDefault": {
 					"type": "boolean",

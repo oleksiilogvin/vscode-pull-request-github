@@ -1030,11 +1030,16 @@ describe('GitHubRepository', function () {
 				return (await repo.getStatusChecks(1))[2];
 			};
 
-			assert.deepStrictEqual(await outcome(), { decision: undefined, approvedByViewer: false });
-			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, approvedByViewer: false });
-			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', approvedByViewer: false });
-			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', approvedByViewer: true });
-			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', approvedByViewer: true });
+			assert.deepStrictEqual(await outcome(), { decision: undefined, awaitsViewerApproval: true });
+			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, awaitsViewerApproval: true });
+			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', awaitsViewerApproval: true });
+			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', awaitsViewerApproval: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', awaitsViewerApproval: false });
+
+			const own = response([]);
+			own.data.repository!.pullRequest.viewerDidAuthor = true;
+			query.resolves(own);
+			assert.strictEqual((await repo.getStatusChecks(1))[2]?.awaitsViewerApproval, false);
 		});
 
 		it('does not offer to approve workflow runs that are waiting for something else', async function () {

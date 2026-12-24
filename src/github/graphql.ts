@@ -1303,6 +1303,7 @@ export interface GetChecksResponse {
 	repository: {
 		pullRequest: {
 			url: string;
+			viewerDidAuthor?: boolean;
 			latestReviews: {
 				nodes: ChecksReviewNode[];
 			};
