@@ -208,7 +208,7 @@ export class CategoryTreeNode extends TreeNode implements vscode.TreeItem {
 		} else if (this.type === PRType.All) {
 			this.tooltip = vscode.l10n.t('All open pull requests in the current repository');
 		} else if (this.type === PRType.NotApprovedByViewer) {
-			this.tooltip = vscode.l10n.t('Open pull requests of others that you have not approved');
+			this.tooltip = vscode.l10n.t('Open pull requests that you have not approved, including your own');
 		} else if (_categoryQuery) {
 			this.tooltip = new vscode.MarkdownString(vscode.l10n.t('Pull requests for query: `{0}`', _categoryQuery));
 		} else {

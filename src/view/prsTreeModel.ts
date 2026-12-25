@@ -207,7 +207,7 @@ export class PrsTreeModel extends Disposable {
 		return this._queriedPullRequests.get(identifier);
 	}
 
-	/** Whether the viewer may still have to approve a pull request, which includes one whose reviews are not known yet. */
+	/** Whether the viewer has not approved a pull request, which includes one whose reviews are not known yet. */
 	public awaitsViewerApproval(pullRequest: PullRequestModel): boolean {
 		return this.cachedPRStatus(createPRNodeIdentifier(pullRequest))?.awaitsViewerApproval !== false;
 	}

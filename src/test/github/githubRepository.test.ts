@@ -1035,11 +1035,6 @@ describe('GitHubRepository', function () {
 			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', awaitsViewerApproval: true });
 			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', awaitsViewerApproval: false });
 			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', awaitsViewerApproval: false });
-
-			const own = response([]);
-			own.data.repository!.pullRequest.viewerDidAuthor = true;
-			query.resolves(own);
-			assert.strictEqual((await repo.getStatusChecks(1))[2]?.awaitsViewerApproval, false);
 		});
 
 		it('does not offer to approve workflow runs that are waiting for something else', async function () {

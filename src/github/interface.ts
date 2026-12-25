@@ -9,7 +9,7 @@ export enum PRType {
 	Query,
 	All,
 	LocalPullRequest,
-	/** The open pull requests of others that the viewer has not approved. */
+	/** The open pull requests that the viewer has not approved, including their own. */
 	NotApprovedByViewer,
 }
 
@@ -144,7 +144,7 @@ export type PullRequestReviewDecision = 'approved' | 'changesRequested';
 
 export interface PullRequestReviewOutcome {
 	decision: PullRequestReviewDecision | undefined;
-	/** Whether the pull request is by someone else and the viewer has not approved it. */
+	/** Whether the viewer has not approved the pull request, which is always so for their own. */
 	awaitsViewerApproval: boolean;
 }
 

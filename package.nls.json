@@ -47,7 +47,7 @@
 	"githubPullRequests.queries.assignedToMe": "Assigned To Me",
 	"githubPullRequests.queries.createdByMe": "Created By Me",
 	"githubPullRequests.defaultMergeMethod.description": "The method to use when merging pull requests.",
-	"githubPullRequests.showNotApprovedByMe.description": "Show a Not Approved By Me category in the pull requests view, with the open pull requests of others that you have not approved. A pull request is listed there again once your approval is dismissed.",
+	"githubPullRequests.showNotApprovedByMe.description": "Show a Not Approved By Me category in the pull requests view, with the open pull requests that you have not approved, including your own. A pull request is listed there again once your approval is dismissed.",
 	"githubPullRequests.bypassRulesByDefault.description": "Select the option to merge without waiting for requirements to be met by default, on pull requests where you can bypass the rules of the base branch. Merging still asks to confirm.",
 	"githubPullRequests.collapseDescriptionByDefault.description": "Always open pull requests and issues with the description collapsed. When off, they open the way the last description was left.",
 	"githubPullRequests.quickComments.description": "Buttons to show at the top of open pull requests. Each one posts its comment on the pull request as soon as it is clicked, for example to ask a bot for a review.",
