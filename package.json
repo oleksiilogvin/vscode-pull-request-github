@@ -49,7 +49,7 @@
 	"publisher": "GitHub",
 	"engines": {
 		"node": ">=20",
-		"vscode": "^1.151.0"
+		"vscode": "^1.145.0"
 	},
 	"categories": [
 		"Other",
@@ -291,6 +291,46 @@
 					],
 					"default": "merge",
 					"description": "%githubPullRequests.defaultMergeMethod.description%"
+				},
+				"githubPullRequests.showNotApprovedByMe": {
+					"type": "boolean",
+					"default": false,
+					"description": "%githubPullRequests.showNotApprovedByMe.description%"
+				},
+				"githubPullRequests.bypassRulesByDefault": {
+					"type": "boolean",
+					"default": false,
+					"scope": "application",
+					"description": "%githubPullRequests.bypassRulesByDefault.description%"
+				},
+				"githubPullRequests.collapseDescriptionByDefault": {
+					"type": "boolean",
+					"default": false,
+					"description": "%githubPullRequests.collapseDescriptionByDefault.description%"
+				},
+				"githubPullRequests.quickComments": {
+					"type": "array",
+					"default": [],
+					"scope": "application",
+					"description": "%githubPullRequests.quickComments.description%",
+					"items": {
+						"type": "object",
+						"properties": {
+							"label": {
+								"type": "string",
+								"description": "%githubPullRequests.quickComments.label.description%"
+							},
+							"comment": {
+								"type": "string",
+								"description": "%githubPullRequests.quickComments.comment.description%"
+							}
+						},
+						"required": [
+							"label",
+							"comment"
+						],
+						"additionalProperties": false
+					}
 				},
 				"githubPullRequests.showInSCM": {
 					"type": "boolean",
@@ -1443,6 +1483,36 @@
 				"title": "%command.pr.markFileAsViewed.title%",
 				"category": "%command.pull.request.category%",
 				"icon": "$(pass)"
+			},
+			{
+				"command": "pr.toggleViewedAndOpenNext",
+				"title": "%command.pr.toggleViewedAndOpenNext.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.openNextUnviewedFile",
+				"title": "%command.pr.openNextUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.goToNextChangeOrUnviewedFile",
+				"title": "%command.pr.goToNextChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.goToPreviousChangeOrUnviewedFile",
+				"title": "%command.pr.goToPreviousChangeOrUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
+			},
+			{
+				"command": "pr.openLocalFile",
+				"title": "%command.pr.openLocalFile.title%",
+				"category": "PR Review"
+			},
+			{
+				"command": "pr.openPreviousUnviewedFile",
+				"title": "%command.pr.openPreviousUnviewedFile.title%",
+				"category": "%command.pull.request.category%"
 			},
 			{
 				"command": "pr.unmarkFileAsViewed",

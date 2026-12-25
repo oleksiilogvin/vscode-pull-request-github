@@ -2168,6 +2168,18 @@ describe('Overview', function () {
 		}
 	});
 
+	it('shows the checks and the merge button above the description and the comments', function () {
+		const pr = new PullRequestBuilder().build();
+		const out = render(
+			<PullRequestContext.Provider value={new PRContext(pr)}>
+				<Overview {...pr} />
+			</PullRequestContext.Provider>,
+		);
+
+		assert(out.container.querySelector('#main > #status-checks:first-child + #description'));
+		assert(out.container.querySelector('#main > #status-checks .merge-actions'));
+	});
+
 	it('applies sticky class when scrolled', function () {
 		const pr = new PullRequestBuilder().build();
 		const context = new PRContext(pr);
@@ -2251,6 +2263,114 @@ describe('Overview', function () {
 			await wait(() => assert.strictEqual(submit.textContent, 'Comment'));
 			assert.strictEqual(submit.disabled, false);
 			assert.strictEqual(context.pr?.pendingCommentText, '', 'the comment was submitted');
+		});
+
+		it('approves from the top of the overview with the comment typed below', async function () {
+			let submitReview: SinonStub | undefined;
+			let finish!: () => void;
+			const { out } = renderEditor(new PullRequestBuilder().isAuthor(false).pendingCommentText('Looks good').build(), context => {
+				submitReview = sinon.stub(context, 'submitReview').returns(new Promise<void>(resolve => { finish = resolve; }));
+			});
+			const approve = out.container.querySelector<HTMLButtonElement>('.header-actions button[value="approve"]')!;
+			assert.strictEqual(approve.textContent, 'Approve');
+
+			fireEvent.click(approve);
+			assert.strictEqual(approve.textContent, 'Approving...');
+			assert.strictEqual(approve.disabled, true);
+			assert.deepStrictEqual(submitReview?.args, [['approve', 'Looks good', false]]);
+
+			finish();
+			await wait(() => assert.strictEqual(approve.disabled, false));
+		});
+
+		it('offers the other review actions in the menu of the button at the top once there is something to submit', function () {
+			// Each has its own number, since the comment typed for a pull request is kept when it is shown again.
+			for (const [number, comment, expected] of [[1, '', false], [2, 'Please change this', true]] as const) {
+				const { out } = renderEditor(new PullRequestBuilder().number(number).isAuthor(false).pendingCommentText(comment).build());
+				const menu = JSON.parse(out.container.querySelector('.header-actions .split-right[title="Submit pull request review"]')!.getAttribute('data-vscode-context')!);
+				assert.strictEqual(menu['github:reviewCommentApprove'], true);
+				assert.strictEqual(!!menu['github:reviewCommentCommentEnabled'], expected);
+				assert.strictEqual(!!menu['github:reviewRequestChangesEnabled'], expected);
+				assert.strictEqual(menu.body, comment);
+				cleanup();
+			}
+		});
+
+		it('only offers to review at the top for open pull requests of others', function () {
+			const cases: [string, PullRequest, boolean][] = [
+				['by someone else', new PullRequestBuilder().isAuthor(false).build(), true],
+				['by the viewer', new PullRequestBuilder().isAuthor(true).build(), false],
+				['merged', new PullRequestBuilder().isAuthor(false).state(GithubItemStateEnum.Merged).build(), false],
+				['an issue', new PullRequestBuilder().isAuthor(false).isIssue(true).build(), false],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.strictEqual(!!out.container.querySelector('.header-actions button[value="approve"]'), expected, description);
+				cleanup();
+			}
+		});
+
+		it('posts a configured comment from the top of the overview and leaves the typed one alone', async function () {
+			let postMessage: SinonStub | undefined;
+			let finish!: () => void;
+			const pr = new PullRequestBuilder().number(3).isAuthor(true).pendingCommentText('Not finished').quickComments([{ label: 'Request Review', comment: '@bot review' }]).build();
+			const { context, out } = renderEditor(pr, context => {
+				postMessage = sinon.stub(context, 'postMessage').returns(new Promise<void>(resolve => { finish = resolve; }));
+			});
+			const button = out.getByText('Request Review') as HTMLButtonElement;
+
+			fireEvent.click(button);
+			assert.strictEqual(button.disabled, true);
+			assert.strictEqual(button.textContent, 'Posting...');
+			assert.deepStrictEqual(postMessage?.lastCall.args, [{ command: 'pr.post-quick-comment', args: { body: '@bot review' } }]);
+
+			finish();
+			await wait(() => assert.strictEqual(button.disabled, false));
+			assert.strictEqual(context.pr?.pendingCommentText, 'Not finished');
+		});
+
+		it('only offers the configured comments on open pull requests', function () {
+			const quickComments = [{ label: 'First', comment: 'one' }, { label: 'Second', comment: 'two' }];
+			const cases: [string, PullRequest, number][] = [
+				['open', new PullRequestBuilder().quickComments(quickComments).build(), 2],
+				['none configured', new PullRequestBuilder().build(), 0],
+				['merged', new PullRequestBuilder().state(GithubItemStateEnum.Merged).quickComments(quickComments).build(), 0],
+				['an issue', new PullRequestBuilder().isIssue(true).quickComments(quickComments).build(), 0],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.strictEqual(out.container.querySelectorAll('.header-actions button[title^="Comment "]').length, expected, description);
+				cleanup();
+			}
+		});
+
+		it('shows the comment form above the timeline', function () {
+			const { out } = renderEditor(new PullRequestBuilder().events([
+				{ id: '1', event: EventType.ReadyForReview, actor: new AccountBuilder().build(), createdAt: '2026-01-01T10:00:00Z' },
+			]).build());
+			const form = out.container.querySelector('#comment-form')!;
+			assert(form.compareDocumentPosition(out.getByText(/marked this pull request as ready for review/)) & Node.DOCUMENT_POSITION_FOLLOWING);
+		});
+
+		it('shows at the top who approved or requested changes', function () {
+			const review = (id: number, login: string, state: ReviewEvent['state']): ReviewEvent =>
+				({ ...reviewed(false), id, comments: [], reviewThreads: {}, state, user: new AccountBuilder().login(login).build() });
+			const cases: [string, PullRequest, string[]][] = [
+				['no reviews', new PullRequestBuilder().build(), ['Not approved yet']],
+				['only a comment', new PullRequestBuilder().events([review(1, 'ann', 'COMMENTED')]).build(), ['Not approved yet']],
+				['approved, then commented', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'ann', 'COMMENTED')]).build(), ['Approved by ann']],
+				['approved by two', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'bob', 'APPROVED')]).build(), ['Approved by ann, bob']],
+				['approved after changes were requested', new PullRequestBuilder().events([review(1, 'ann', 'CHANGES_REQUESTED'), review(2, 'ann', 'APPROVED')]).build(), ['Approved by ann']],
+				['approved by one, changes requested by another', new PullRequestBuilder().events([review(1, 'ann', 'APPROVED'), review(2, 'bob', 'CHANGES_REQUESTED')]).build(), ['Approved by ann', 'Changes requested by bob']],
+				['a dismissed approval', new PullRequestBuilder().events([review(1, 'ann', 'DISMISSED')]).build(), ['Not approved yet']],
+				['merged without reviews', new PullRequestBuilder().state(GithubItemStateEnum.Merged).build(), []],
+				['an issue', new PullRequestBuilder().isIssue(true).build(), []],
+			];
+			for (const [description, pr, expected] of cases) {
+				const { out } = renderEditor(pr);
+				assert.deepStrictEqual([...out.container.querySelectorAll('.header-actions .review-decision')].map(element => element.textContent), expected, description);
+				cleanup();
+			}
 		});
 
 		it('says what a review submitted from the context menu submits until it is submitted', function () {

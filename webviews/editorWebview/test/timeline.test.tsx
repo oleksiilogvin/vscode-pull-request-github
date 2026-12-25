@@ -47,12 +47,14 @@ function renderTimeline(events: TimelineEvent[]) {
 	);
 }
 
+/** The messages from the oldest to the most recent event, which is the reverse of how they are shown. */
 function messages(container: HTMLElement): string[] {
-	return Array.from(container.querySelectorAll('.commit-message .message')).map(element => element.textContent!.replace(/\s+/g, ' ').trim());
+	return Array.from(container.querySelectorAll('.commit-message .message')).map(element => element.textContent!.replace(/\s+/g, ' ').trim()).reverse();
 }
 
+/** The details from the oldest to the most recent event, like {@link messages}. */
 function details(container: HTMLElement): string[] {
-	return Array.from(container.querySelectorAll('.timeline-event-detail')).map(element => element.textContent!);
+	return Array.from(container.querySelectorAll('.timeline-event-detail')).map(element => element.textContent!).reverse();
 }
 
 describe('Timeline', function () {
@@ -65,6 +67,22 @@ describe('Timeline', function () {
 	afterEach(function () {
 		cleanup();
 		sinon.restore();
+	});
+
+	it('shows the most recent event at the top without reordering the events of the pull request', function () {
+		const events: TimelineEvent[] = [
+			{ id: '1', event: EventType.Labeled, actor: alice, createdAt: start, label: label('bug') },
+			{ id: '2', event: EventType.ReadyForReview, actor: alice, createdAt: oneMinuteLater },
+			{ id: '3', event: EventType.HeadRefRestored, actor: alice, createdAt: anHourLater, headRef: 'my-branch' },
+		];
+		const view = renderTimeline(events);
+
+		assert.deepStrictEqual(Array.from(view.container.querySelectorAll('.commit-message .message'), element => element.textContent!.trim()), [
+			'restored the my-branch branch',
+			'marked this pull request as ready for review',
+			'added the bug label',
+		]);
+		assert.deepStrictEqual(events.map(event => event.id), ['1', '2', '3']);
 	});
 
 	it('combines consecutive label changes by the same actor', function () {
@@ -233,7 +251,7 @@ describe('Timeline', function () {
 		});
 		const view = renderTimeline([dismissedReview(1, 'APPROVED'), dismissedReview(2, 'CHANGES_REQUESTED'), dismissedReview(3), dismissedReview(4, 'COMMENTED')]);
 
-		const headers = Array.from(view.container.querySelectorAll('.review-comment-header'), header => header.textContent!.replace(/\s+/g, ' '));
+		const headers = Array.from(view.container.querySelectorAll('.review-comment-header'), header => header.textContent!.replace(/\s+/g, ' ')).reverse();
 		assert.strictEqual(headers.length, 4);
 		assert(headers[0].includes('bob (member) previously approved'), headers[0]);
 		assert(headers[1].includes('bob (member) previously requested changes'), headers[1]);

@@ -48,7 +48,7 @@ import type { RepositoriesManager } from './repositoriesManager';
 import { addressCommentsInSession, fixChecksInSession } from './sessionPrompts';
 import { getStackRecommendation, StackRecommendation } from './stackRecommendation';
 import { getIssueOrURLExpression, getPullRequestBranchLabels, parseIssueExpressionOutput, parseReviewers, processDiffLinks, processPermalinks } from './utils';
-import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeBaseReply, ChangeReviewersReply, CreateRecommendedStackArgs, DeleteReviewResult, MergeArguments, MergeMethodMenuContext, MergeResult, PullRequest, PullRequestPreview, ReadyForReviewAndMergeContext, ReadyForReviewContext, ReviewCommentContext, ReviewType, SubmitReviewArgs, UnresolvedIdentity, UnstackAllResult, UpdateStackAutoMergeArgs } from './views';
+import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeBaseReply, ChangeReviewersReply, CreateRecommendedStackArgs, DeleteReviewResult, MergeArguments, MergeMethodMenuContext, MergeResult, PostQuickCommentArgs, PullRequest, PullRequestPreview, QuickComment, ReadyForReviewAndMergeContext, ReadyForReviewContext, ReviewCommentContext, ReviewType, SubmitReviewArgs, UnresolvedIdentity, UnstackAllResult, UpdateStackAutoMergeArgs } from './views';
 import { debounce } from '../common/async';
 import { COPILOT_ACCOUNTS, IComment } from '../common/comment';
 import { COPILOT_REVIEWER, COPILOT_REVIEWER_ACCOUNT, COPILOT_SWE_AGENT, copilotEventToStatus, CopilotPRStatus, mostRecentCopilotEvent } from '../common/copilot';
@@ -56,7 +56,7 @@ import { commands, contexts } from '../common/executeCommands';
 import { openWithDefaultExternalOpener } from '../common/externalUri';
 import { disposeAll } from '../common/lifecycle';
 import Logger from '../common/logger';
-import { CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
+import { BYPASS_RULES_BY_DEFAULT, CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE, QUICK_COMMENTS } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { EventType, ReviewEvent, SessionLinkInfo, TimelineEvent } from '../common/timelineEvent';
 import { toOpenIssueWebviewUri, toOpenPullRequestWebviewUri } from '../common/uri';
@@ -529,6 +529,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				pullrequest: {
 					mergeable: item.item.mergeable ?? PullRequestMergeability.Unknown,
 					allowAutoMerge: item.allowAutoMerge,
+					canBypassRules: item.canBypassRules,
 					...(isBranchUpToDateWithBase === undefined ? {} : { canUpdateBranch: this.getCanUpdateBranch(isBranchUpToDateWithBase) }),
 				} satisfies Partial<PullRequest>,
 			});
@@ -688,6 +689,9 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				hasReviewDraft: pullRequest.hasPendingReview,
 				autoMerge: pullRequest.autoMerge,
 				allowAutoMerge: pullRequest.allowAutoMerge,
+				canBypassRules: pullRequest.canBypassRules,
+				bypassRulesByDefault: vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(BYPASS_RULES_BY_DEFAULT, false),
+				quickComments: vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<QuickComment[]>(QUICK_COMMENTS, []),
 				autoMergeMethod: pullRequest.autoMergeMethod,
 				mergeQueueMethod: undefined,
 				mergeQueueEntry: pullRequest.mergeQueueEntry,
@@ -793,6 +797,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 							mergeable: mergeability.mergeability,
 							// The pull request can be older than its merge state, which decides whether auto-merge can be enabled.
 							...(mergeability.allowAutoMerge === undefined ? {} : { allowAutoMerge: mergeability.allowAutoMerge }),
+							...(mergeability.canBypassRules === undefined ? {} : { canBypassRules: mergeability.canBypassRules }),
 						} : {}),
 						reviewers,
 						hasReviewDraft,
@@ -1145,6 +1150,8 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				return this.fixChecksInSession(message);
 			case 'pr.address-comments-in-session':
 				return this.addressCommentsInSession(message);
+			case 'pr.post-quick-comment':
+				return this.postQuickComment(message);
 			case 'pr.approve-workflow-runs':
 				return this.approveWorkflowRuns(message);
 			case 'pr.openCommitChanges':
@@ -1369,6 +1376,23 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 			Logger.error(`Address comments in session failed: ${formatError(e)}`, PullRequestOverviewPanel.ID);
 			vscode.window.showErrorMessage(vscode.l10n.t('Unable to address the comments in the session: {0}', formatError(e)));
 		}
+		return this._replyMessage(message, {});
+	}
+
+	/**
+	 * Posts a comment on the pull request itself. Submitting a review with the comment instead would not reach the bots that
+	 * only listen to comments, and would also submit the pending review comments.
+	 */
+	private async postQuickComment(message: IRequestMessage<PostQuickCommentArgs>): Promise<void> {
+		try {
+			await this._item.createIssueComment(message.args.body);
+		} catch (e) {
+			Logger.error(`Posting a quick comment failed: ${formatError(e)}`, PullRequestOverviewPanel.ID);
+			vscode.window.showErrorMessage(vscode.l10n.t('Posting the comment failed. {0}', formatError(e)));
+			return this._replyMessage(message, {});
+		}
+		// Replying last keeps the button disabled until the comment is shown, so that it isn't posted twice.
+		await this.refreshTimeline();
 		return this._replyMessage(message, {});
 	}
 

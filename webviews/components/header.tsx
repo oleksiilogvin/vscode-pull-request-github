@@ -4,40 +4,42 @@
  *--------------------------------------------------------------------------------------------*/
 
 import React, { useContext, useState } from 'react';
+import { ReviewButton } from './comment';
 import { ContextDropdown } from './contextDropdown';
 import { CopyButton } from './copyButton';
-import { copilotErrorIcon, copilotInProgressIcon, copilotSuccessIcon, diffMultipleIcon, editIcon, gitMergeIcon, gitPullRequestClosedIcon, gitPullRequestDraftIcon, gitPullRequestIcon, issuescon, loadingIcon, passIcon } from './icon';
+import { checkIcon, copilotErrorIcon, copilotInProgressIcon, copilotSuccessIcon, diffMultipleIcon, editIcon, gitMergeIcon, gitPullRequestClosedIcon, gitPullRequestDraftIcon, gitPullRequestIcon, issuescon, loadingIcon, passIcon, requestChangesIcon } from './icon';
 import { StackBadge } from './pullRequestStack';
 import { AuthorLink, Avatar } from './user';
 import { copilotEventToStatus, CopilotPRStatus, mostRecentCopilotEvent } from '../../src/common/copilot';
-import { CopilotStartedEvent, SessionLinkInfo, TimelineEvent } from '../../src/common/timelineEvent';
+import { CopilotStartedEvent, EventType, ReviewStateValue, SessionLinkInfo, TimelineEvent } from '../../src/common/timelineEvent';
 import { GithubItemStateEnum, PullRequestStack, StateReason } from '../../src/github/interface';
-import { BaseContext, CodingAgentContext, OverviewContext, OverviewItemPreview, PullRequest } from '../../src/github/views';
+import { BaseContext, CodingAgentContext, OverviewContext, OverviewItemPreview, PullRequest, QuickComment } from '../../src/github/views';
 import { EDIT_TITLE_BUTTON_ID } from '../common/constants';
 import PullRequestContext from '../common/context';
 import { useBusyAction, usePendingAction, useStateProp } from '../common/hooks';
 
-export function Header({
-	canEdit,
-	state,
-	head,
-	base,
-	title,
-	titleHTML,
-	number,
-	url,
-	author,
-	isCurrentlyCheckedOut,
-	isDraft,
-	isIssue,
-	isAgentSessionsWorkspace,
-	doneCheckoutBranch,
-	events,
-	owner,
-	repo,
-	stateReason,
-	stack,
-}: PullRequest) {
+export function Header(pr: PullRequest) {
+	const {
+		canEdit,
+		state,
+		head,
+		base,
+		title,
+		titleHTML,
+		number,
+		url,
+		author,
+		isCurrentlyCheckedOut,
+		isDraft,
+		isIssue,
+		isAgentSessionsWorkspace,
+		doneCheckoutBranch,
+		events,
+		owner,
+		repo,
+		stateReason,
+		stack,
+	} = pr;
 	const [currentTitle, setCurrentTitle] = useStateProp(title);
 	const [inEditMode, setEditMode] = useState(false);
 	const codingAgentEvent = mostRecentCopilotEvent(events);
@@ -67,7 +69,11 @@ export function Header({
 					owner={owner}
 					repo={repo}
 					number={number}
-				/>
+				>
+					<ReviewButton pr={pr} />
+					<QuickComments pr={pr} />
+					{!isIssue ? <ReviewDecision events={events} isOpen={state === GithubItemStateEnum.Open} /> : null}
+				</ButtonGroup>
 				<CancelCodingAgentButton canEdit={canEdit} codingAgentEvent={codingAgentEvent} />
 			</div>
 		</>
@@ -209,6 +215,24 @@ export function ViewChangesButton(): JSX.Element {
 	);
 }
 
+function QuickComments({ pr }: { pr: PullRequest }): JSX.Element | null {
+	if (pr.isIssue || pr.state !== GithubItemStateEnum.Open) {
+		return null;
+	}
+	return <>{pr.quickComments?.map((quickComment, index) => <QuickCommentButton key={index} {...quickComment} />)}</>;
+}
+
+function QuickCommentButton({ label, comment }: QuickComment): JSX.Element {
+	const { postQuickComment } = useContext(PullRequestContext);
+	const [isPosting, run] = useBusyAction();
+
+	return (
+		<button title={`Comment "${comment}"`} onClick={() => run(() => postQuickComment(comment))} disabled={isPosting} className="secondary">
+			{isPosting ? 'Posting...' : label}
+		</button>
+	);
+}
+
 interface ButtonGroupProps {
 	isCurrentlyCheckedOut: boolean;
 	isIssue: boolean;
@@ -217,9 +241,10 @@ interface ButtonGroupProps {
 	owner: string;
 	repo: string;
 	number: number;
+	children?: React.ReactNode;
 }
 
-function ButtonGroup({ isCurrentlyCheckedOut, isIssue, isAgentSessionsWorkspace, doneCheckoutBranch, owner, repo, number }: ButtonGroupProps): JSX.Element {
+function ButtonGroup({ isCurrentlyCheckedOut, isIssue, isAgentSessionsWorkspace, doneCheckoutBranch, owner, repo, number, children }: ButtonGroupProps): JSX.Element {
 	const { refresh } = useContext(PullRequestContext);
 	const [isRefreshing, run] = useBusyAction();
 
@@ -229,6 +254,7 @@ function ButtonGroup({ isCurrentlyCheckedOut, isIssue, isAgentSessionsWorkspace,
 			<button title="Refresh with the latest data from GitHub" onClick={() => run(refresh)} disabled={isRefreshing} className="secondary">
 				{isRefreshing ? 'Refreshing...' : 'Refresh'}
 			</button>
+			{children}
 		</div>
 	);
 }
@@ -299,6 +325,32 @@ function CancelCodingAgentButton({ canEdit, codingAgentEvent }: { canEdit: boole
 		spreadable={false}
 		isSecondary={true}
 	/>;
+}
+
+/**
+ * The logins of the reviewers whose latest approval or request for changes still stands. As on GitHub, a later comment
+ * does not withdraw it, but dismissing it does. The reviewers in the sidebar only show each one's latest review.
+ */
+function getReviewDecisions(events: TimelineEvent[]): { approvedBy: string[]; changesRequestedBy: string[] } {
+	const decisions = new Map<string, ReviewStateValue>();
+	for (const event of events) {
+		if (event.event === EventType.Reviewed && (event.state === 'APPROVED' || event.state === 'CHANGES_REQUESTED' || event.state === 'DISMISSED')) {
+			decisions.set(event.user.specialDisplayName ?? event.user.login, event.state);
+		}
+	}
+	const decidedBy = (decision: ReviewStateValue) => [...decisions].filter(([, state]) => state === decision).map(([login]) => login);
+	return { approvedBy: decidedBy('APPROVED'), changesRequestedBy: decidedBy('CHANGES_REQUESTED') };
+}
+
+function ReviewDecision({ events, isOpen }: { events: TimelineEvent[]; isOpen: boolean }): JSX.Element | null {
+	const { approvedBy, changesRequestedBy } = getReviewDecisions(events);
+	if (!approvedBy.length && !changesRequestedBy.length) {
+		return isOpen ? <div className="review-decision">Not approved yet</div> : null;
+	}
+	return <>
+		{approvedBy.length ? <div className="review-decision approved">{checkIcon}<span>Approved by {approvedBy.join(', ')}</span></div> : null}
+		{changesRequestedBy.length ? <div className="review-decision changes-requested">{requestChangesIcon}<span>Changes requested by {changesRequestedBy.join(', ')}</span></div> : null}
+	</>;
 }
 
 interface SubtitleProps {

@@ -11,6 +11,7 @@ import { PullRequestOverviewPanel } from './pullRequestOverview';
 import { getGitHubIssueOrPullRequestUriOpenerPriority, openWithDefaultExternalOpener, parseGitHubIssueOrPullRequestUri } from '../common/externalUri';
 import { Disposable } from '../common/lifecycle';
 import Logger from '../common/logger';
+import { isProposedApiUnavailable } from '../common/proposedApi';
 import { OPEN_PULL_LINKS, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { formatError } from '../common/utils';
@@ -101,5 +102,13 @@ export function registerGitHubIssueOrPullRequestExternalUriOpener(
 	folderRepositoryManagerResolver: FolderRepositoryManagerResolver,
 	telemetry: ITelemetry,
 ): vscode.Disposable {
-	return new GitHubIssueOrPullRequestExternalUriOpener(context, folderRepositoryManagerResolver, telemetry);
+	try {
+		return new GitHubIssueOrPullRequestExternalUriOpener(context, folderRepositoryManagerResolver, telemetry);
+	} catch (error) {
+		if (!isProposedApiUnavailable(error)) {
+			throw error;
+		}
+		Logger.appendLine('This editor does not let the extension open GitHub links, so they open in the browser.', 'GitHubIssueOrPullRequestExternalUriOpener');
+		return new vscode.Disposable(() => { });
+	}
 }

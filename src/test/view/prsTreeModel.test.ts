@@ -13,6 +13,7 @@ import Logger from '../../common/logger';
 import { Protocol } from '../../common/protocol';
 import { GitHubRemote } from '../../common/remote';
 import { DEV_MODE, PR_SETTINGS_NAMESPACE, QUERIES } from '../../common/settingKeys';
+import { createPRNodeIdentifier } from '../../common/uri';
 import { CopilotPRWatcher } from '../../github/copilotPrWatcher';
 import { CredentialStore } from '../../github/credentials';
 import { FolderRepositoryManager, ItemsResponseResult } from '../../github/folderRepositoryManager';
@@ -46,6 +47,7 @@ describe('Copilot pull request polling', function () {
 	let maxKnownPR: SinonStub;
 	let fetchPages: SinonStub;
 	let timeline: SinonStub;
+	let statusChecks: SinonStub;
 	let watcher: CopilotPRWatcher | undefined;
 	let createdPullRequests: PullRequestModel[];
 
@@ -112,7 +114,7 @@ describe('Copilot pull request polling', function () {
 		maxKnownPR = sinon.stub(origin, 'getMaxPullRequest').resolves(100);
 		reposManager.insertFolderManager(folderManager);
 		model = new PrsTreeModel(telemetry, reposManager, context);
-		sinon.stub(PullRequestModel.prototype, 'getStatusChecks').resolves([null, null]);
+		statusChecks = sinon.stub(PullRequestModel.prototype, 'getStatusChecks').resolves([null, null]);
 		timeline = sinon.stub(PullRequestModel.prototype, 'getCopilotTimelineEvents').resolves([]);
 		fetchPages = sinon.stub(folderManager, 'getPullRequestsForCategory').callsFake(async (repo, _query, page = 1) => {
 			const repoPages = pages.get(repo)!;
@@ -194,6 +196,36 @@ describe('Copilot pull request polling', function () {
 
 		assert.deepStrictEqual(fetchedPages(), [1, 2]);
 		assert.deepStrictEqual(timeline.getCalls().map(call => call.thisValue), [first, second]);
+	});
+
+	it('updates the review decision of a listed pull request once it is reviewed', async function () {
+		const pr = pullRequest(1);
+		const identifier = createPRNodeIdentifier(pr);
+		pages.set(origin, [[pr]]);
+		const loaded = new Promise<string[]>(resolve => { const listener = model.onDidChangePrStatus(ids => { listener.dispose(); resolve(ids); }); });
+		await model.getPullRequestsForQuery(folderManager, false, query);
+		await loaded;
+		assert.strictEqual(model.cachedPRStatus(identifier)?.reviewDecision, undefined);
+
+		statusChecks.resolves([null, null, { decision: 'approved', awaitsViewerApproval: false }]);
+		assert.strictEqual(model.awaitsViewerApproval(pr), true, 'listed until its reviews are known');
+		const awaitingApproval = sinon.spy();
+		context.subscriptions.push(model.onDidChangeAwaitingApproval(awaitingApproval));
+		const decided = new Promise<void>(resolve => {
+			const listener = model.onDidChangeData(changes => {
+				if (Array.isArray(changes) && changes[0].model === pr && model.cachedPRStatus(identifier)?.reviewDecision === 'approved') {
+					listener.dispose();
+					resolve();
+				}
+			});
+		});
+		(reposManager as unknown as { _onDidChangeAnyPullRequests: vscode.EventEmitter<PullRequestChangeEvent[]> })
+			._onDidChangeAnyPullRequests.fire([{ model: pr, event: { timeline: true } }]);
+		await decided;
+
+		sinon.assert.calledTwice(statusChecks);
+		sinon.assert.calledOnce(awaitingApproval);
+		assert.strictEqual(model.awaitsViewerApproval(pr), false);
 	});
 
 	it('reuses a complete unchanged cache while refreshing timeline state', async function () {

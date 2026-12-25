@@ -67,6 +67,7 @@ import {
 	PullRequestChecks,
 	PullRequestMergeability,
 	PullRequestMergeabilityResult,
+	PullRequestReviewOutcome,
 	PullRequestReviewRequirement,
 	PullRequestStack,
 	ReadyForReview,
@@ -202,6 +203,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	public onDidChangeChangesSinceReview = this._onDidChangeChangesSinceReview.event;
 
 	private _hasComments: boolean;
+	private _canBypassRules: boolean | undefined;
 	private _comments: readonly IComment[] | undefined;
 
 	// Whether the pull request is currently checked out locally
@@ -1763,7 +1765,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	/**
 	 * Get the status checks of the pull request, those for the last commit.
 	 */
-	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null]> {
+	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?]> {
 		return this.githubRepository.getStatusChecks(this.number);
 	}
 
@@ -2348,6 +2350,14 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 		return !!this.item.allowAutoMerge;
 	}
 
+	/**
+	 * Whether the viewer can merge without meeting the rules of the base branch. Only loaded with the mergeability, so it
+	 * is kept apart from the item, which is replaced whenever the pull request is refreshed.
+	 */
+	get canBypassRules(): boolean | undefined {
+		return this._canBypassRules;
+	}
+
 	get mergeCommitMeta(): { title: string; description: string } | undefined {
 		return this.item.mergeCommitMeta;
 	}
@@ -2407,12 +2417,13 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			if (viewerCanEnableAutoMerge !== undefined || viewerCanDisableAutoMerge !== undefined) {
 				this.item.allowAutoMerge = !!viewerCanEnableAutoMerge || !!viewerCanDisableAutoMerge;
 			}
+			this._canBypassRules = data.repository?.pullRequest.viewerCanMergeAsAdmin ?? this._canBypassRules;
 			this.conflicts = data.repository?.pullRequest.mergeRequirements?.conditions.find(condition => condition.__typename === 'PullRequestMergeConflictStateCondition')?.conflicts;
 			this.update(this.item);
 			if (previousMergeability !== mergeability) {
 				this._onDidChange.fire({ mergeability: true });
 			}
-			return { mergeability, conflicts: this.conflicts, allowAutoMerge: this.allowAutoMerge };
+			return { mergeability, conflicts: this.conflicts, allowAutoMerge: this.allowAutoMerge, canBypassRules: this._canBypassRules };
 		} catch (e) {
 			Logger.error(`Unable to fetch PR Mergeability: ${e}`, PullRequestModel.ID);
 			return { mergeability: PullRequestMergeability.Unknown };

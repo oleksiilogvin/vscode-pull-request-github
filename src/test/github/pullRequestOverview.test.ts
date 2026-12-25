@@ -30,7 +30,7 @@ import { EXTENSION_ID } from '../../constants';
 import { CredentialStore } from '../../github/credentials';
 import { GitHubServerType } from '../../common/authentication';
 import { GitHubRemote } from '../../common/remote';
-import { CheckState, GithubItemStateEnum, IAccount, IProjectItem, MergeMethod, MergeQueueState, PullRequestChecks, PullRequestMergeability, PullRequestReviewRequirement, PullRequestStack, StackablePullRequest, StackAutoMerge } from '../../github/interface';
+import { CheckState, GithubItemStateEnum, IAccount, IProjectItem, MergeMethod, MergeQueueState, PullRequestChecks, PullRequestMergeability, PullRequestStack, StackablePullRequest, StackAutoMerge } from '../../github/interface';
 import { GitHubRepository } from '../../github/githubRepository';
 import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { RepositoriesManager } from '../../github/repositoriesManager';
@@ -1168,7 +1168,7 @@ describe('PullRequestOverview', function () {
 		});
 
 		it('sends whether auto-merge can be enabled with the mergeability that is loaded after the page', async function () {
-			getMergeability.resolves({ mergeability: PullRequestMergeability.NotMergeable, allowAutoMerge: true });
+			getMergeability.resolves({ mergeability: PullRequestMergeability.NotMergeable, allowAutoMerge: true, canBypassRules: true });
 
 			await openPanel();
 
@@ -1176,6 +1176,7 @@ describe('PullRequestOverview', function () {
 			const deferred = messages.find(message => message.pullrequest?.status);
 			assert.strictEqual(deferred?.pullrequest?.mergeable, PullRequestMergeability.NotMergeable);
 			assert.strictEqual(deferred?.pullrequest?.allowAutoMerge, true);
+			assert.strictEqual(deferred?.pullrequest?.canBypassRules, true);
 		});
 
 		it('does not replace the auto-merge permission from a newer comparison with the one that was loaded with the page', async function () {
@@ -1889,6 +1890,28 @@ describe('PullRequestOverview', function () {
 
 			const second = await createPanel(1001);
 			assert.strictEqual(initialized(second.webviewPostMessage)?.isDescriptionCollapsed, true);
+		});
+
+		it('always opens collapsed with the setting on, even after one is expanded', async function () {
+			const configuration = vscode.workspace.getConfiguration('githubPullRequests');
+			await configuration.update('collapseDescriptionByDefault', true, vscode.ConfigurationTarget.Global);
+			try {
+				const first = await createPanel(1000);
+				assert.strictEqual(initialized(first.webviewPostMessage)?.isDescriptionCollapsed, true);
+				const replied = new Promise<void>(resolve => first.onDidPost(message => {
+					if (message.seq === 'expand') {
+						resolve();
+					}
+				}));
+
+				first.received.fire({ command: 'pr.set-description-collapsed', req: 'expand', args: false });
+				await replied;
+
+				const second = await createPanel(1001);
+				assert.strictEqual(initialized(second.webviewPostMessage)?.isDescriptionCollapsed, true);
+			} finally {
+				await configuration.update('collapseDescriptionByDefault', undefined, vscode.ConfigurationTarget.Global);
+			}
 		});
 	});
 
@@ -3418,6 +3441,25 @@ describe('PullRequestOverview', function () {
 			});
 		}
 
+		it('posts a quick comment on the pull request and replies once the timeline shows it', async function () {
+			const createIssueComment = sinon.stub(model, 'createIssueComment').resolves();
+
+			await panel._onDidReceiveMessage({ req: 'comment', command: 'pr.post-quick-comment', args: { body: '@bot review' } });
+
+			assert(createIssueComment.calledOnceWithExactly('@bot review'));
+			assert.deepStrictEqual(sent, ['timeline', 'reply:comment']);
+		});
+
+		it('reports a quick comment that could not be posted', async function () {
+			sinon.stub(model, 'createIssueComment').rejects(new Error('No access'));
+			const showError = vscode.window.showErrorMessage as SinonStub;
+
+			await panel._onDidReceiveMessage({ req: 'comment', command: 'pr.post-quick-comment', args: { body: '@bot review' } });
+
+			assert.match(showError.lastCall.args[0], /No access/);
+			assert.deepStrictEqual(sent, ['reply:comment']);
+		});
+
 		it('never goes back to an older timeline when refreshes finish out of order', async function () {
 			sinon.stub(model, 'removeLabel').resolves();
 
@@ -3527,7 +3569,7 @@ describe('PullRequestOverview', function () {
 	describe('approveWorkflowRuns', function () {
 		let panel: TestPullRequestOverviewPanel;
 		let services: ReturnType<typeof stubPanelServices>;
-		let statusChecks: SinonStub<[], Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null]>>;
+		let statusChecks: SinonStub<[], ReturnType<PullRequestModel['getStatusChecks']>>;
 		const refreshed: PullRequestChecks = { state: CheckState.Pending, statuses: [] };
 
 		function approval(runId: number) {

@@ -21,7 +21,7 @@ import { ChangeAssigneesReply, DeleteCommentReply, DisplayLabel, FileUploadCompl
 import { COPILOT_ACCOUNTS, IComment } from '../common/comment';
 import { emojify, ensureEmojis } from '../common/emoji';
 import Logger from '../common/logger';
-import { PR_SETTINGS_NAMESPACE, WEBVIEW_REFRESH_INTERVAL } from '../common/settingKeys';
+import { COLLAPSE_DESCRIPTION_BY_DEFAULT, PR_SETTINGS_NAMESPACE, WEBVIEW_REFRESH_INTERVAL } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { CommentEvent, EventType, ReviewStateValue, TimelineEvent } from '../common/timelineEvent';
 import { asPromise, formatError } from '../common/utils';
@@ -310,9 +310,10 @@ export class IssueOverviewPanel<TItem extends IssueModel = IssueModel> extends W
 		return isInCodespaces();
 	}
 
-	/** Whether the description opens collapsed, which is how the last description of this kind was left. */
+	/** Whether the description opens collapsed: always with the setting on, otherwise how the last description of this kind was left. */
 	protected isDescriptionCollapsed(): boolean {
-		return this._folderRepositoryManager.context.globalState.get<boolean>(this.descriptionCollapsedKey, false);
+		return vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(COLLAPSE_DESCRIPTION_BY_DEFAULT, false)
+			|| this._folderRepositoryManager.context.globalState.get<boolean>(this.descriptionCollapsedKey, false);
 	}
 
 	private async setDescriptionCollapsed(message: IRequestMessage<boolean>): Promise<void> {

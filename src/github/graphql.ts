@@ -1036,6 +1036,7 @@ export interface PullRequestMergabilityResponse {
 			viewerCanUpdate?: boolean;
 			viewerCanEnableAutoMerge?: boolean;
 			viewerCanDisableAutoMerge?: boolean;
+			viewerCanMergeAsAdmin?: boolean;
 			mergeRequirements?: {
 				conditions: {
 					__typename: string | 'PullRequestMergeConflictStateCondition';
@@ -1305,6 +1306,9 @@ export interface GetChecksResponse {
 			latestReviews: {
 				nodes: ChecksReviewNode[];
 			};
+			latestOpinionatedReviews?: {
+				nodes: { state: ChecksReviewNode['state']; viewerDidAuthor: boolean }[];
+			} | null;
 			reviewsRequestingChanges: {
 				nodes: ChecksReviewNode[];
 			};

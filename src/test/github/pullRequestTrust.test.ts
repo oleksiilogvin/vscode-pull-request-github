@@ -14,7 +14,7 @@ import { GitHubRemote } from '../../common/remote';
 import { CredentialStore } from '../../github/credentials';
 import { PullRequestGitHelper } from '../../github/pullRequestGitHelper';
 import { PullRequestModel } from '../../github/pullRequestModel';
-import { confirmForkTrust, watchForkTrust } from '../../github/pullRequestTrust';
+import { confirmForkTrust, isForkTrustRevoked, isPullRequestTrusted, watchForkTrust } from '../../github/pullRequestTrust';
 import { convertRESTPullRequestToRawPullRequest } from '../../github/utils';
 import { PullRequestBuilder } from '../builders/rest/pullRequestBuilder';
 import { MockCommandRegistry } from '../mocks/mockCommandRegistry';
@@ -98,6 +98,30 @@ describe('Pull request fork trust', () => {
 		assert.strictEqual(await confirmForkTrust(pr), false);
 		assert.ok(warning.notCalled);
 		assert.ok(error.calledOnce);
+	});
+
+	it('asks for trust itself when the editor does not allow the trust API', async () => {
+		const unavailable = new Error(`Extension 'GitHub.vscode-pull-request-github' CANNOT use API proposal: workspaceTrust.`);
+		trust.throws(unavailable);
+		sandbox.stub(vscode.workspace, 'isResourceTrusted').throws(unavailable);
+		pr.head = ref('https://github.com/session-fork/repo');
+
+		assert.strictEqual(await confirmForkTrust(pr), false);
+		assert.strictEqual(await isPullRequestTrusted(pr), false);
+		assert.strictEqual(await isForkTrustRevoked(pr), false);
+
+		warning.resolves('Trust Fork for This Session');
+		assert.strictEqual(await confirmForkTrust(pr), true);
+		assert.strictEqual(await isPullRequestTrusted(pr), true);
+		assert.ok(warning.calledTwice);
+		assert.strictEqual(warning.lastCall.args[1].modal, true);
+
+		assert.strictEqual(await confirmForkTrust(pr), true);
+		assert.ok(warning.calledTwice);
+
+		pr.head = ref('https://github.com/another-fork/repo');
+		assert.strictEqual(await isPullRequestTrusted(pr), false);
+		assert.ok(error.notCalled);
 	});
 
 	describe('revocation while checked out', () => {
