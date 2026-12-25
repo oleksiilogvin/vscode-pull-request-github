@@ -60,6 +60,7 @@ import {
 	PullRequestChecks,
 	PullRequestCheckStatus,
 	PullRequestReviewDecision,
+	PullRequestReviewOutcome,
 	PullRequestReviewRequirement,
 	RepoAccessAndMergeMethods,
 	StackablePullRequest,
@@ -2510,7 +2511,7 @@ export class GitHubRepository extends Disposable {
 	 * This method should go in PullRequestModel, but because of the status checks bug we want to track `_useFallbackChecks` at a repo level.
 	 */
 	private _useFallbackChecks: boolean = false;
-	async getStatusChecks(number: number): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewDecision?]> {
+	async getStatusChecks(number: number): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?]> {
 		Logger.debug('Get Status Checks - enter', this.id);
 
 		const { query, remote, schema } = await this.ensure();
@@ -2677,12 +2678,14 @@ export class GitHubRepository extends Disposable {
 
 		// Unlike the latest reviews, these leave out comments, which do not withdraw an earlier approval.
 		const opinions = result.data.repository.pullRequest.latestOpinionatedReviews?.nodes ?? [];
-		const reviewDecision: PullRequestReviewDecision | undefined = opinions.some(review => review.state === 'CHANGES_REQUESTED')
+		const decision: PullRequestReviewDecision | undefined = opinions.some(review => review.state === 'CHANGES_REQUESTED')
 			? 'changesRequested'
 			: opinions.some(review => review.state === 'APPROVED') ? 'approved' : undefined;
+		const awaitsViewerApproval = !result.data.repository.pullRequest.viewerDidAuthor
+			&& !opinions.some(review => review.state === 'APPROVED' && review.viewerDidAuthor);
 
 		Logger.debug('Get Status Checks - done', this.id);
-		return [checks.statuses.length ? checks : null, reviewRequirement, reviewDecision];
+		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, awaitsViewerApproval }];
 	}
 
 	mapStateAsCheckState(state: string | null | undefined): CheckState {

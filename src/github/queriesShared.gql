@@ -1564,6 +1564,7 @@ query GetChecks($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation
@@ -1577,6 +1578,7 @@ query GetChecks($owner: String!, $name: String!, $number: Int!) {
 			latestOpinionatedReviews (first: 100) {
 				nodes {
 					state
+					viewerDidAuthor
 				}
 			}
 			reviewsRequestingChanges: reviews (last: 5, states: [CHANGES_REQUESTED]) {
@@ -1670,6 +1672,7 @@ query GetChecksWithoutSuite($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation
@@ -1683,6 +1686,7 @@ query GetChecksWithoutSuite($owner: String!, $name: String!, $number: Int!) {
 			latestOpinionatedReviews (first: 100) {
 				nodes {
 					state
+					viewerDidAuthor
 				}
 			}
 			reviewsRequestingChanges: reviews (last: 5, states: [CHANGES_REQUESTED]) {

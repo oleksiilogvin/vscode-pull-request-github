@@ -15,7 +15,7 @@ import { ITelemetry } from '../common/telemetry';
 import { createPRNodeIdentifier } from '../common/uri';
 import { FolderRepositoryManager, ItemsResponseResult } from '../github/folderRepositoryManager';
 import { PullRequestChangeEvent } from '../github/githubRepository';
-import { CheckState, PRType, PullRequestChecks, PullRequestReviewDecision, PullRequestReviewRequirement } from '../github/interface';
+import { CheckState, PRType, PullRequestChecks, PullRequestReviewDecision, PullRequestReviewOutcome, PullRequestReviewRequirement } from '../github/interface';
 import { PullRequestModel } from '../github/pullRequestModel';
 import { RepositoriesManager } from '../github/repositoriesManager';
 import { extractRepoFromQuery, UnsatisfiedChecks } from '../github/utils';
@@ -29,6 +29,7 @@ export interface PRStatusChange {
 	pullRequest: PullRequestModel;
 	status: UnsatisfiedChecks;
 	reviewDecision?: PullRequestReviewDecision;
+	awaitsViewerApproval?: boolean;
 }
 
 interface CachedPRs {
@@ -45,6 +46,8 @@ export class PrsTreeModel extends Disposable {
 	public readonly onDidChangePrStatus = this._onDidChangePrStatus.event;
 	private readonly _onDidChangeData: vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void> = this._register(new vscode.EventEmitter<PullRequestChangeEvent[] | FolderRepositoryManager | void>());
 	public readonly onDidChangeData = this._onDidChangeData.event;
+	private readonly _onDidChangeAwaitingApproval: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
+	public readonly onDidChangeAwaitingApproval = this._onDidChangeAwaitingApproval.event;
 	private _expandedQueries: Set<string> | undefined;
 	private _hasLoaded: boolean = false;
 	private _onLoaded: vscode.EventEmitter<void> = this._register(new vscode.EventEmitter<void>());
@@ -204,6 +207,11 @@ export class PrsTreeModel extends Disposable {
 		return this._queriedPullRequests.get(identifier);
 	}
 
+	/** Whether the viewer may still have to approve a pull request, which includes one whose reviews are not known yet. */
+	public awaitsViewerApproval(pullRequest: PullRequestModel): boolean {
+		return this.cachedPRStatus(createPRNodeIdentifier(pullRequest))?.awaitsViewerApproval !== false;
+	}
+
 	public forceClearCache(silent: boolean = false) {
 		this._allPullRequestsCacheGeneration++;
 		this._cachedPRs.clear();
@@ -251,7 +259,7 @@ export class PrsTreeModel extends Disposable {
 		// If there are too many pull requests then we could hit our internal rate limit
 		// or even GitHub's secondary rate limit. If there are more than 100 PRs,
 		// chunk them into 100s.
-		let checks: [PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewDecision?][] = [];
+		let checks: [PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?][] = [];
 		for (let i = 0; i < pullRequests.length; i += 100) {
 			const sliceEnd = (i + 100 < pullRequests.length) ? i + 100 : pullRequests.length;
 			checks.push(...await Promise.all(pullRequests.slice(i, sliceEnd).map(pullRequest => {
@@ -261,9 +269,10 @@ export class PrsTreeModel extends Disposable {
 
 		const changedStatuses: string[] = [];
 		const changedDecisions: PullRequestChangeEvent[] = [];
+		let changedAwaitingApproval = false;
 		for (let i = 0; i < pullRequests.length; i++) {
 			const pullRequest = pullRequests[i];
-			const [check, reviewRequirement, reviewDecision] = checks[i];
+			const [check, reviewRequirement, review] = checks[i];
 			let newStatus: UnsatisfiedChecks = UnsatisfiedChecks.None;
 
 			if (reviewRequirement) {
@@ -295,15 +304,20 @@ export class PrsTreeModel extends Disposable {
 			if ((oldState === undefined) || (oldState.status !== newStatus)) {
 				changedStatuses.push(identifier);
 			}
-			if (oldState?.reviewDecision !== reviewDecision) {
+			if (oldState?.reviewDecision !== review?.decision) {
 				changedDecisions.push({ model: pullRequest, event: {} });
 			}
-			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision });
+			const awaitedApproval = this.awaitsViewerApproval(pullRequest);
+			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, awaitsViewerApproval: review?.awaitsViewerApproval });
+			changedAwaitingApproval ||= awaitedApproval !== this.awaitsViewerApproval(pullRequest);
 		}
 		this._onDidChangePrStatus.fire(changedStatuses);
 		if (changedDecisions.length) {
 			// The decision is part of the label of a pull request, which a decoration change doesn't update.
 			this._onDidChangeData.fire(changedDecisions);
+		}
+		if (changedAwaitingApproval) {
+			this._onDidChangeAwaitingApproval.fire();
 		}
 	}
 

@@ -292,6 +292,11 @@
 					"default": "merge",
 					"description": "%githubPullRequests.defaultMergeMethod.description%"
 				},
+				"githubPullRequests.showNotApprovedByMe": {
+					"type": "boolean",
+					"default": false,
+					"description": "%githubPullRequests.showNotApprovedByMe.description%"
+				},
 				"githubPullRequests.bypassRulesByDefault": {
 					"type": "boolean",
 					"default": false,

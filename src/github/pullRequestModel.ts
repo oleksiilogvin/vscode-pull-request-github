@@ -67,7 +67,7 @@ import {
 	PullRequestChecks,
 	PullRequestMergeability,
 	PullRequestMergeabilityResult,
-	PullRequestReviewDecision,
+	PullRequestReviewOutcome,
 	PullRequestReviewRequirement,
 	PullRequestStack,
 	ReadyForReview,
@@ -1765,7 +1765,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	/**
 	 * Get the status checks of the pull request, those for the last commit.
 	 */
-	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewDecision?]> {
+	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?]> {
 		return this.githubRepository.getStatusChecks(this.number);
 	}
 

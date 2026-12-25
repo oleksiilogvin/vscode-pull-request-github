@@ -1303,11 +1303,12 @@ export interface GetChecksResponse {
 	repository: {
 		pullRequest: {
 			url: string;
+			viewerDidAuthor?: boolean;
 			latestReviews: {
 				nodes: ChecksReviewNode[];
 			};
 			latestOpinionatedReviews?: {
-				nodes: Pick<ChecksReviewNode, 'state'>[];
+				nodes: { state: ChecksReviewNode['state']; viewerDidAuthor: boolean }[];
 			} | null;
 			reviewsRequestingChanges: {
 				nodes: ChecksReviewNode[];

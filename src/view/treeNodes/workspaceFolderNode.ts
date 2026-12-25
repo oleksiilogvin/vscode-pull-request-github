@@ -5,7 +5,7 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { PR_SETTINGS_NAMESPACE, QUERIES } from '../../common/settingKeys';
+import { PR_SETTINGS_NAMESPACE, QUERIES, SHOW_NOT_APPROVED_BY_ME } from '../../common/settingKeys';
 import { ITelemetry } from '../../common/telemetry';
 import { FolderRepositoryManager } from '../../github/folderRepositoryManager';
 import { PRType } from '../../github/interface';
@@ -90,6 +90,12 @@ export class WorkspaceFolderNode extends TreeNode implements vscode.TreeItem {
 			}
 		}
 
-		return Array.from(queryCategories.values());
+		const categories = Array.from(queryCategories.values());
+		if (vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE, folderManager.repository.rootUri).get<boolean>(SHOW_NOT_APPROVED_BY_ME, false)) {
+			const all = categories.findIndex(category => category.type === PRType.All);
+			categories.splice(all === -1 ? categories.length : all, 0,
+				new CategoryTreeNode(parent, folderManager, telemetry, PRType.NotApprovedByViewer, notificationProvider, prsTreeModel));
+		}
+		return categories;
 	}
 }

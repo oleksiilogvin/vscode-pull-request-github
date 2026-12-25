@@ -36,6 +36,7 @@ export const SHOW_CREATE_PULL_REQUEST_CANCEL_CONFIRMATION = 'showCreatePullReque
 export const QUICK_DIFF = 'quickDiff';
 export const SET_AUTO_MERGE = 'setAutoMerge';
 export const SHOW_PULL_REQUEST_NUMBER_IN_TREE = 'showPullRequestNumberInTree';
+export const SHOW_NOT_APPROVED_BY_ME = 'showNotApprovedByMe';
 export const DEFAULT_MERGE_METHOD = 'defaultMergeMethod';
 export const BYPASS_RULES_BY_DEFAULT = 'bypassRulesByDefault';
 export const COLLAPSE_DESCRIPTION_BY_DEFAULT = 'collapseDescriptionByDefault';
