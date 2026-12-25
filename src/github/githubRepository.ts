@@ -2684,7 +2684,21 @@ export class GitHubRepository extends Disposable {
 		const awaitsViewerApproval = !opinions.some(review => review.state === 'APPROVED' && review.viewerDidAuthor);
 
 		Logger.debug('Get Status Checks - done', this.id);
-		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, awaitsViewerApproval }];
+		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, awaitsViewerApproval, updatedSinceViewerReview: this.isUpdatedSinceViewerReview(result.data.repository.pullRequest) }];
+	}
+
+	private isUpdatedSinceViewerReview({ viewerDidAuthor, headRefOid, viewerLatestReview, recentComments, recentReviews }: NonNullable<GetChecksResponse['repository']>['pullRequest']): boolean {
+		// A review that is not submitted yet has no date.
+		if (viewerDidAuthor || !viewerLatestReview?.submittedAt) {
+			return false;
+		}
+		if (viewerLatestReview.commit?.oid !== headRefOid) {
+			return true;
+		}
+		const reviewedAt = Date.parse(viewerLatestReview.submittedAt);
+		const isNew = (date: string | null) => !!date && Date.parse(date) > reviewedAt;
+		return !!recentComments?.nodes.some(comment => !comment.viewerDidAuthor && isNew(comment.createdAt))
+			|| !!recentReviews?.nodes.some(review => !review.viewerDidAuthor && isNew(review.submittedAt));
 	}
 
 	mapStateAsCheckState(state: string | null | undefined): CheckState {

@@ -1306,6 +1306,18 @@ export interface GetChecksResponse {
 			latestReviews: {
 				nodes: ChecksReviewNode[];
 			};
+			viewerDidAuthor?: boolean;
+			headRefOid?: string;
+			viewerLatestReview?: {
+				submittedAt: string | null;
+				commit: { oid: string } | null;
+			} | null;
+			recentComments?: {
+				nodes: { createdAt: string; viewerDidAuthor: boolean }[];
+			};
+			recentReviews?: {
+				nodes: { submittedAt: string | null; viewerDidAuthor: boolean }[];
+			};
 			latestOpinionatedReviews?: {
 				nodes: { state: ChecksReviewNode['state']; viewerDidAuthor: boolean }[];
 			} | null;

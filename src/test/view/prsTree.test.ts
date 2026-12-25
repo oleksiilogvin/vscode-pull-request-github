@@ -989,14 +989,14 @@ describe('GitHub Pull Requests view', function () {
 				assert.deepStrictEqual(await rows(notApproved), ['none']);
 			});
 
-			it('marks the pull requests that are approved or need changes', async function () {
+			it('marks the pull requests that are approved, need changes or were updated since the last review', async function () {
 				sinon.stub(DataUri, 'avatarCirclesAsImageDataUris').resolves([undefined]);
 				sinon.stub(PullRequestModel.prototype, 'copilotWorkingStatus').resolves(CopilotWorkingStatus.NotCopilotIssue);
 				const cached = sinon.stub(prsTreeModel, 'cachedPRStatus');
 				const [node] = await allCategory.getChildren();
 				assert(node instanceof PRNode);
-				const row = async (reviewDecision: PullRequestReviewDecision | undefined) => {
-					cached.returns({ pullRequest: node.pullRequestModel, status: UnsatisfiedChecks.None, reviewDecision });
+				const row = async (reviewDecision: PullRequestReviewDecision | undefined, updatedSinceViewerReview = false) => {
+					cached.returns({ pullRequest: node.pullRequestModel, status: UnsatisfiedChecks.None, reviewDecision, updatedSinceViewerReview });
 					const item = await node.getTreeItem();
 					const label = (item.label as vscode.TreeItemLabel2).label as vscode.MarkdownString;
 					return [label.value, item.accessibilityInformation?.label];
@@ -1005,6 +1005,8 @@ describe('GitHub Pull Requests view', function () {
 				const [label, accessible] = await row(undefined);
 				assert.deepStrictEqual(await row('approved'), [`$(thumbsup) ${label}`, `${accessible}, approved`]);
 				assert.deepStrictEqual(await row('changesRequested'), [`$(request-changes) ${label}`, `${accessible}, changes requested`]);
+				assert.deepStrictEqual(await row(undefined, true), [`$(circle-filled) ${label}`, `${accessible}, updated since your last review`]);
+				assert.deepStrictEqual(await row('approved', true), [`$(circle-filled) $(thumbsup) ${label}`, `${accessible}, approved, updated since your last review`]);
 			});
 
 			it('refreshes once when the manual Refresh command clears the cache', async function () {

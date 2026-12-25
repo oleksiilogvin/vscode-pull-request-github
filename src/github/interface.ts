@@ -146,6 +146,8 @@ export interface PullRequestReviewOutcome {
 	decision: PullRequestReviewDecision | undefined;
 	/** Whether the viewer has not approved the pull request, which is always so for their own. */
 	awaitsViewerApproval: boolean;
+	/** Whether a pull request of someone else has new commits, or comments or reviews by others, since the viewer's latest review. */
+	updatedSinceViewerReview: boolean;
 }
 
 export interface ReviewState {

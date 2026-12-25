@@ -321,6 +321,10 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 		return this._prsTreeModel.cachedPRStatus(createPRNodeIdentifier(this.pullRequestModel))?.reviewDecision;
 	}
 
+	private _isUpdatedSinceViewerReview(): boolean {
+		return !!this._prsTreeModel.cachedPRStatus(createPRNodeIdentifier(this.pullRequestModel))?.updatedSinceViewerReview;
+	}
+
 	private _getLabel(): string {
 		const currentBranchIsForThisPR = this.pullRequestModel.equals(this._folderReposManager.activePullRequest);
 		const { title, number, author, isDraft } = this.pullRequestModel;
@@ -328,6 +332,10 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 
 		if (currentBranchIsForThisPR) {
 			label += '$(check) ';
+		}
+
+		if (this._isUpdatedSinceViewerReview()) {
+			label += '$(circle-filled) ';
 		}
 
 		const reviewDecision = this._getReviewDecision();
@@ -369,6 +377,7 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 		};
 		const reviewDecision = this._getReviewDecision();
 		const reviewLabel = reviewDecision ? `, ${reviewDecision === 'approved' ? 'approved' : 'changes requested'}` : '';
+		const updatedLabel = this._isUpdatedSinceViewerReview() ? ', updated since your last review' : '';
 		const description = `by @${login}`;
 		const command = {
 			title: vscode.l10n.t('View Pull Request Description'),
@@ -390,7 +399,7 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 				(isStackablePullRequest(this.pullRequestModel) ? ':stackable' : ''),
 			iconPath: await this._getIcon(),
 			accessibilityInformation: {
-				label: `${isDraft ? 'Draft ' : ''}Pull request number ${number}: ${title} by ${login}${reviewLabel}`
+				label: `${isDraft ? 'Draft ' : ''}Pull request number ${number}: ${title} by ${login}${reviewLabel}${updatedLabel}`
 			},
 			resourceUri: createPRNodeUri(this.pullRequestModel, this.parent instanceof CategoryTreeNode && this.parent.isCopilot ? true : undefined),
 			command

@@ -1030,11 +1030,39 @@ describe('GitHubRepository', function () {
 				return (await repo.getStatusChecks(1))[2];
 			};
 
-			assert.deepStrictEqual(await outcome(), { decision: undefined, awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', awaitsViewerApproval: true });
-			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', awaitsViewerApproval: false });
-			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', awaitsViewerApproval: false });
+			assert.deepStrictEqual(await outcome(), { decision: undefined, awaitsViewerApproval: true, updatedSinceViewerReview: false });
+			assert.deepStrictEqual(await outcome(['DISMISSED', true]), { decision: undefined, awaitsViewerApproval: true, updatedSinceViewerReview: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', false]), { decision: 'approved', awaitsViewerApproval: true, updatedSinceViewerReview: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', true]), { decision: 'approved', awaitsViewerApproval: false, updatedSinceViewerReview: false });
+			assert.deepStrictEqual(await outcome(['APPROVED', true], ['CHANGES_REQUESTED', false]), { decision: 'changesRequested', awaitsViewerApproval: false, updatedSinceViewerReview: false });
+		});
+
+		it('reports new commits, and comments and reviews by others, since the latest review of the viewer', async function () {
+			const query = sinon.stub(repo, 'query');
+			type PullRequest = NonNullable<GetChecksResponse['repository']>['pullRequest'];
+			const before = '2026-01-01T10:00:00Z';
+			const reviewed = '2026-01-01T11:00:00Z';
+			const after = '2026-01-01T12:00:00Z';
+			const updated = async (changes: Partial<PullRequest>) => {
+				const result = response([]);
+				Object.assign(result.data.repository!.pullRequest, {
+					viewerDidAuthor: false,
+					headRefOid: 'reviewed',
+					viewerLatestReview: { submittedAt: reviewed, commit: { oid: 'reviewed' } },
+					recentComments: { nodes: [{ createdAt: before, viewerDidAuthor: false }, { createdAt: after, viewerDidAuthor: true }] },
+					recentReviews: { nodes: [{ submittedAt: before, viewerDidAuthor: false }, { submittedAt: reviewed, viewerDidAuthor: true }] },
+				}, changes);
+				query.resolves(result);
+				return (await repo.getStatusChecks(1))[2]?.updatedSinceViewerReview;
+			};
+
+			assert.strictEqual(await updated({}), false, 'nothing new by others');
+			assert.strictEqual(await updated({ headRefOid: 'pushed' }), true, 'a commit');
+			assert.strictEqual(await updated({ recentComments: { nodes: [{ createdAt: after, viewerDidAuthor: false }] } }), true, 'a comment');
+			assert.strictEqual(await updated({ recentReviews: { nodes: [{ submittedAt: after, viewerDidAuthor: false }] } }), true, 'a review');
+			assert.strictEqual(await updated({ headRefOid: 'pushed', viewerLatestReview: null }), false, 'never reviewed');
+			assert.strictEqual(await updated({ headRefOid: 'pushed', viewerLatestReview: { submittedAt: null, commit: { oid: 'reviewed' } } }), false, 'a review in progress');
+			assert.strictEqual(await updated({ headRefOid: 'pushed', viewerDidAuthor: true }), false, 'an own pull request');
 		});
 
 		it('does not offer to approve workflow runs that are waiting for something else', async function () {

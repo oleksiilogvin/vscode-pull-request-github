@@ -30,6 +30,7 @@ export interface PRStatusChange {
 	status: UnsatisfiedChecks;
 	reviewDecision?: PullRequestReviewDecision;
 	awaitsViewerApproval?: boolean;
+	updatedSinceViewerReview?: boolean;
 }
 
 interface CachedPRs {
@@ -304,16 +305,16 @@ export class PrsTreeModel extends Disposable {
 			if ((oldState === undefined) || (oldState.status !== newStatus)) {
 				changedStatuses.push(identifier);
 			}
-			if (oldState?.reviewDecision !== review?.decision) {
+			if (oldState?.reviewDecision !== review?.decision || !!oldState?.updatedSinceViewerReview !== !!review?.updatedSinceViewerReview) {
 				changedDecisions.push({ model: pullRequest, event: {} });
 			}
 			const awaitedApproval = this.awaitsViewerApproval(pullRequest);
-			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, awaitsViewerApproval: review?.awaitsViewerApproval });
+			this._queriedPullRequests.set(identifier, { pullRequest, status: newStatus, reviewDecision: review?.decision, awaitsViewerApproval: review?.awaitsViewerApproval, updatedSinceViewerReview: review?.updatedSinceViewerReview });
 			changedAwaitingApproval ||= awaitedApproval !== this.awaitsViewerApproval(pullRequest);
 		}
 		this._onDidChangePrStatus.fire(changedStatuses);
 		if (changedDecisions.length) {
-			// The decision is part of the label of a pull request, which a decoration change doesn't update.
+			// The decision and whether there are updates are part of the label of a pull request, which a decoration change doesn't update.
 			this._onDidChangeData.fire(changedDecisions);
 		}
 		if (changedAwaitingApproval) {

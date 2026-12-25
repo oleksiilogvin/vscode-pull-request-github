@@ -1564,6 +1564,26 @@ query GetChecks($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
+			headRefOid
+			viewerLatestReview {
+				submittedAt
+				commit {
+					oid
+				}
+			}
+			recentComments: comments (last: 20) {
+				nodes {
+					createdAt
+					viewerDidAuthor
+				}
+			}
+			recentReviews: reviews (last: 20) {
+				nodes {
+					submittedAt
+					viewerDidAuthor
+				}
+			}
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation
@@ -1671,6 +1691,26 @@ query GetChecksWithoutSuite($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) {
 		pullRequest(number: $number) {
 			url
+			viewerDidAuthor
+			headRefOid
+			viewerLatestReview {
+				submittedAt
+				commit {
+					oid
+				}
+			}
+			recentComments: comments (last: 20) {
+				nodes {
+					createdAt
+					viewerDidAuthor
+				}
+			}
+			recentReviews: reviews (last: 20) {
+				nodes {
+					submittedAt
+					viewerDidAuthor
+				}
+			}
 			latestReviews (first: 10) {
 				nodes {
 					authorAssociation

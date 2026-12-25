@@ -207,7 +207,7 @@ describe('Copilot pull request polling', function () {
 		await loaded;
 		assert.strictEqual(model.cachedPRStatus(identifier)?.reviewDecision, undefined);
 
-		statusChecks.resolves([null, null, { decision: 'approved', awaitsViewerApproval: false }]);
+		statusChecks.resolves([null, null, { decision: 'approved', awaitsViewerApproval: false, updatedSinceViewerReview: false }]);
 		assert.strictEqual(model.awaitsViewerApproval(pr), true, 'listed until its reviews are known');
 		const awaitingApproval = sinon.spy();
 		context.subscriptions.push(model.onDidChangeAwaitingApproval(awaitingApproval));
@@ -226,6 +226,25 @@ describe('Copilot pull request polling', function () {
 		sinon.assert.calledTwice(statusChecks);
 		sinon.assert.calledOnce(awaitingApproval);
 		assert.strictEqual(model.awaitsViewerApproval(pr), false);
+	});
+
+	it('refreshes the row of a listed pull request that is updated after the review of the viewer', async function () {
+		const pr = pullRequest(1);
+		pages.set(origin, [[pr]]);
+		statusChecks.resolves([null, null, { decision: undefined, awaitsViewerApproval: true, updatedSinceViewerReview: true }]);
+		const refreshed = new Promise<void>(resolve => {
+			const listener = model.onDidChangeData(changes => {
+				if (Array.isArray(changes) && changes[0].model === pr) {
+					listener.dispose();
+					resolve();
+				}
+			});
+		});
+
+		await model.getPullRequestsForQuery(folderManager, false, query);
+		await refreshed;
+
+		assert.strictEqual(model.cachedPRStatus(createPRNodeIdentifier(pr))?.updatedSinceViewerReview, true);
 	});
 
 	it('reuses a complete unchanged cache while refreshing timeline state', async function () {
