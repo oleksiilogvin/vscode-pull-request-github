@@ -113,6 +113,51 @@ describe('PullRequestModel', function () {
 		assert.strictEqual(open.state, GithubItemStateEnum.Merged);
 	});
 
+	describe('merge', function () {
+		let model: PullRequestModel;
+		let repository: MockRepository;
+		let mutate: SinonStub;
+		let warning: SinonStub;
+
+		beforeEach(async function () {
+			model = new PullRequestModel(credentials, telemetry, repo, remote, convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().number(794).build(), repo));
+			model.isActive = true;
+			repository = new MockRepository();
+			mutate = sinon.stub().resolves({ data: { mergePullRequest: { pullRequest: { timelineItems: { nodes: [] } } } } });
+			sinon.stub(repo, 'ensure').resolves(Object.assign(Object.create(repo), { mutate }));
+			sinon.stub(model, 'getCopilotTimelineEvents').resolves([]);
+			warning = sinon.stub(vscode.window, 'showWarningMessage').resolves(undefined);
+		});
+
+		const checkOut = (commit: string | undefined, ahead: number, behind: number) => {
+			sinon.stub(repository, 'state').get(() => ({
+				HEAD: { type: 0, name: 'develop', commit, ahead, behind },
+				workingTreeChanges: [{ uri: vscode.Uri.file('/repo/.tmp/notes'), status: Status.UNTRACKED }],
+			}));
+		};
+
+		it('merges what is on GitHub from a checkout that is behind and has uncommitted changes', async function () {
+			checkOut('older-commit', 0, 3);
+
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, true);
+
+			assert.strictEqual(warning.called, false);
+			assert.strictEqual(mutate.firstCall.args[0].variables.input.expectedHeadOid, model.head!.sha);
+		});
+
+		it('still asks about commits that are not pushed, which the merge would leave out', async function () {
+			checkOut('local-commit', 2, 0);
+
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, false);
+			assert(warning.calledOnce);
+			assert.strictEqual(mutate.called, false);
+
+			warning.resolves('Yes');
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, true);
+			assert.strictEqual(mutate.firstCall.args[0].variables.input.expectedHeadOid, model.head!.sha);
+		});
+	});
+
 	it('emits specific changes when head commits or mergeability change', function () {
 		const pr = new PullRequestBuilder().number(794).build();
 		const model = repo.createOrUpdatePullRequestModel(convertRESTPullRequestToRawPullRequest(pr, repo));
@@ -852,15 +897,13 @@ describe('PullRequestModel', function () {
 					assert(getPullRequest.notCalled);
 				});
 
-				it('asks about local changes when a pull request above is the one checked out', async function () {
+				it('asks about unpushed commits when a pull request above is the one checked out', async function () {
 					const model = createModel();
 					const top = createTopModel();
 					top.isActive = true;
 					sinon.stub(repo, 'getPullRequest').resolves(top);
 					const repository = new MockRepository();
-					repository.state.workingTreeChanges.push({
-						uri: vscode.Uri.file('/root/file'), originalUri: vscode.Uri.file('/root/file'), renameUri: undefined, status: Status.MODIFIED,
-					});
+					sinon.stub(repository, 'state').get(() => ({ HEAD: { type: 0, name: 'top', commit: 'local-commit', ahead: 1, behind: 0 } }));
 					const warning = sinon.stub(vscode.window, 'showWarningMessage').resolves(undefined);
 
 					assert.strictEqual(await model.mergeStack(repository, wholeStack, 'squash', 'direct_merge', 795), 'cancelled');

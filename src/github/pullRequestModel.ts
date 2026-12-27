@@ -487,22 +487,18 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 		Logger.debug(`Merging PR: ${this.number} method: ${method} for user: "${email}" - enter`, PullRequestModel.ID);
 		const { mutate, schema } = await this.githubRepository.ensure();
 
-		const workingDirectorySHA = repository.state.HEAD?.commit;
-		let expectedHeadOid: string | undefined = this.head?.sha;
-
 		if (this.isActive) {
-			// We're on the branch of the pr being merged.
-			expectedHeadOid = workingDirectorySHA;
-			const localChangesWarning = await this.confirmLocalChanges(repository);
-			if (localChangesWarning) {
-				return { merged: false, message: localChangesWarning };
+			const unpushedWarning = await this.confirmUnpushedCommits(repository);
+			if (unpushedWarning) {
+				return { merged: false, message: unpushedWarning };
 			}
 		}
 		const input: MergePullRequestInput = {
 			pullRequestId: this.graphNodeId,
 			commitHeadline: title,
 			commitBody: description,
-			expectedHeadOid,
+			// GitHub merges what was pushed, so a checkout that is behind or has changes does not matter.
+			expectedHeadOid: this.head?.sha,
 			authorEmail: email,
 			mergeMethod:
 				(method?.toUpperCase() ??
@@ -532,14 +528,14 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 				this._telemetry.sendTelemetryErrorEvent('pr.merge.failure');
 				const graphQLErrors = e.graphQLErrors as GraphQLError[] | undefined;
 				if (graphQLErrors?.length && graphQLErrors.find(error => error.type === GraphQLErrorType.Unprocessable && error.message?.includes('Head branch was modified'))) {
-					return { merged: false, message: vscode.l10n.t('Head branch was modified. Pull, review, then try again.') };
+					return { merged: false, message: vscode.l10n.t('Head branch was modified. Refresh, review, then try again.') };
 				} else {
 					throw e;
 				}
 			});
 	}
 
-	private async confirmLocalChanges(repository: Repository): Promise<string | undefined> {
+	private async confirmUnpushedCommits(repository: Repository): Promise<string | undefined> {
 		const localHead = repository.state.HEAD;
 		if (!localHead) {
 			throw new Error('The checked out pull request branch has no HEAD commit.');
@@ -555,13 +551,6 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			)) === undefined) {
 				return vscode.l10n.t('unpushed changes');
 			}
-		}
-		if (repository.state.workingTreeChanges.length > 0 && (await vscode.window.showWarningMessage(
-			vscode.l10n.t('You have uncommitted changes on this pull request branch.\n\n Would you like to proceed anyway?'),
-			{ modal: true },
-			vscode.l10n.t('Yes'),
-		)) === undefined) {
-			return vscode.l10n.t('uncommitted changes');
 		}
 		return;
 	}
@@ -594,7 +583,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			.filter(entry => entry.position <= top.position && entry.state === GithubItemStateEnum.Open)
 			.map(entry => entry.number === this.number ? this : entry.number === upTo ? target : this.githubRepository.getExistingPullRequestModel(entry.number))
 			.find(model => model?.isActive);
-		if (checkedOut && await checkedOut.confirmLocalChanges(repository)) {
+		if (checkedOut && await checkedOut.confirmUnpushedCommits(repository)) {
 			return 'cancelled';
 		}
 
