@@ -759,6 +759,27 @@ export class GitHubRepository extends Disposable {
 		};
 	}
 
+	/** The merge methods that every rule for pull requests into the branch allows, or `undefined` when the rules don't restrict them. */
+	async getMergeMethodsAllowedByRules(branch: string): Promise<MergeMethod[] | undefined> {
+		try {
+			const { octokit, remote } = await this.ensure();
+			const { data } = await octokit.call(() => octokit.api.request('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
+				owner: remote.owner,
+				repo: remote.repositoryName,
+				branch,
+				per_page: 100,
+			}));
+			const restrictions = (data as { type: string; parameters?: { allowed_merge_methods?: MergeMethod[] } }[])
+				.flatMap(rule => rule.type === 'pull_request' && rule.parameters?.allowed_merge_methods ? [rule.parameters.allowed_merge_methods] : []);
+			return restrictions.length
+				? restrictions.reduce((allowed, methods) => allowed.filter(method => methods.includes(method)))
+				: undefined;
+		} catch (e) {
+			Logger.warn(`Fetching the merge methods that the rules of ${branch} allow failed: ${e}`, this.id);
+			return undefined;
+		}
+	}
+
 	private _branchHasMergeQueue: Map<string, MergeMethod> = new Map();
 	private readonly _mergeQueueRequests = new Map<string, Promise<MergeMethod | undefined>>();
 	async mergeQueueMethodForBranch(branch: string): Promise<MergeMethod | undefined> {

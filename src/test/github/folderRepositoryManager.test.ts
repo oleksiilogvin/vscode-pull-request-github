@@ -13,6 +13,7 @@ import { MockGitHubRepository } from '../mocks/mockGitHubRepository';
 import { MockTelemetry } from '../mocks/mockTelemetry';
 import { MockCommandRegistry } from '../mocks/mockCommandRegistry';
 import { PullRequestModel } from '../../github/pullRequestModel';
+import { getDefaultMergeMethod } from '../../github/pullRequestOverview';
 import { PullRequestGitHelper } from '../../github/pullRequestGitHelper';
 import { GitHubRemote, Remote } from '../../common/remote';
 import { Protocol } from '../../common/protocol';
@@ -24,7 +25,7 @@ import { GitApiImpl, RefType, Status } from '../../api/api1';
 import { CredentialStore } from '../../github/credentials';
 import { LoggingOctokit, RateLogger } from '../../github/loggingOctokit';
 import { MockExtensionContext } from '../mocks/mockExtensionContext';
-import { commands, env, EventEmitter, QuickPickItem, Uri, window, workspace } from 'vscode';
+import { commands, env, EventEmitter, QuickPickItem, Uri, window, workspace, WorkspaceConfiguration } from 'vscode';
 import { AuthProvider, GitHubServerType } from '../../common/authentication';
 import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { ReviewsManager } from '../../view/reviewsManager';
@@ -191,6 +192,77 @@ describe('PullRequestManager', function () {
 				sinon.assert.calledTwice(getMetadata);
 			});
 		}
+	});
+
+	describe('merge methods that the base branch allows', function () {
+		const all = { merge: true, squash: true, rebase: true };
+		let repo: MockGitHubRepository;
+
+		beforeEach(function () {
+			const url = 'https://github.com/owner/repo';
+			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);
+			repo = new MockGitHubRepository(remote, manager.credentialStore, telemetry, sinon);
+			sinon.stub(repo, 'getRepoAccessAndMergeMethods').resolves({ hasWritePermission: true, mergeMethodsAvailability: all, viewerCanAutoMerge: false });
+		});
+
+		afterEach(function () {
+			repo.dispose();
+		});
+
+		const allowBranch = (branch: string, ...restrictions: string[][]) => repo.queryProvider.expectOctokitRequest(['request'],
+			['GET /repos/{owner}/{repo}/rules/branches/{branch}', { owner: 'owner', repo: 'repo', branch, per_page: 100 }],
+			[{ type: 'deletion' }, ...restrictions.map(methods => ({ type: 'pull_request', parameters: { allowed_merge_methods: methods } }))]);
+
+		const lookUp = async (base: string, state: 'open' | 'closed' = 'open') => {
+			const rest = new PullRequestBuilder().number(1).base(ref => ref.ref(base)).build();
+			rest.state = state;
+			const model = new PullRequestModel(manager.credentialStore, telemetry, repo, repo.remote, convertRESTPullRequestToRawPullRequest(rest, repo));
+			const { mergeMethodsAvailability, allowedByBaseBranch } = await manager.getPullRequestRepositoryAccessAndMergeMethods(model);
+			return [mergeMethodsAvailability, getDefaultMergeMethod(mergeMethodsAvailability, allowedByBaseBranch)];
+		};
+
+		const preferSquash = () => {
+			const getConfiguration = workspace.getConfiguration;
+			sinon.stub(workspace, 'getConfiguration').callsFake((section, scope) => {
+				const configuration = getConfiguration(section, scope);
+				return { ...configuration, get: (key: string, fallback?: unknown) => key === 'defaultMergeMethod' ? 'squash' : configuration.get(key, fallback) } as WorkspaceConfiguration;
+			});
+		};
+
+		it('only offers a merge commit for a branch that only allows one, whatever the preferred method', async function () {
+			preferSquash();
+			allowBranch('main', ['merge']);
+
+			assert.deepStrictEqual(await lookUp('main'), [{ merge: true, squash: false, rebase: false }, 'merge']);
+		});
+
+		it('defaults to squashing for a branch that only allows it, and keeps the merge commit for merging a release back', async function () {
+			allowBranch('develop', ['squash']);
+
+			assert.deepStrictEqual(await lookUp('develop'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+		});
+
+		it('only offers what every rule allows', async function () {
+			allowBranch('main', ['merge', 'squash'], ['merge', 'rebase']);
+
+			assert.deepStrictEqual(await lookUp('main'), [{ merge: true, squash: false, rebase: false }, 'merge']);
+		});
+
+		it('offers what the repository allows without a rule, or when the rules cannot be read', async function () {
+			preferSquash();
+			allowBranch('feature');
+			assert.deepStrictEqual(await lookUp('feature'), [all, 'squash']);
+
+			sinon.stub(repo, 'ensure').rejects(new Error('Not Found'));
+			assert.deepStrictEqual(await lookUp('main'), [all, 'squash']);
+		});
+
+		it('does not look up the rules for a closed pull request', async function () {
+			const rules = sinon.spy(repo, 'getMergeMethodsAllowedByRules');
+
+			assert.deepStrictEqual((await lookUp('main', 'closed'))[0], all);
+			sinon.assert.notCalled(rules);
+		});
 	});
 
 	describe('openWorktreeRepository', function () {

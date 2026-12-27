@@ -460,6 +460,8 @@ export interface StackAutoMerge {
 export type RepoAccessAndMergeMethods = {
 	hasWritePermission: boolean;
 	mergeMethodsAvailability: MergeMethodsAvailability;
+	/** The merge methods that the rules of the base branch allow, when they restrict them. */
+	allowedByBaseBranch?: MergeMethod[];
 	viewerCanAutoMerge: boolean;
 };
 

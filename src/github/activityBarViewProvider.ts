@@ -322,7 +322,7 @@ export class PullRequestViewProvider extends WebviewViewBase implements vscode.W
 			this._hasWritePermission = hasWritePermission;
 			const mergeMethodsAvailability = repositoryAccess!.mergeMethodsAvailability;
 			const canEdit = hasWritePermission || viewerCanEdit;
-			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability);
+			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability, repositoryAccess!.allowedByBaseBranch);
 			this._existingReviewers = parseReviewers(
 				requestedReviewers ?? [],
 				timelineEvents ?? [],

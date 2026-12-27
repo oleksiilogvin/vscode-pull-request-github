@@ -2527,8 +2527,24 @@ export class FolderRepositoryManager extends Disposable {
 	async getPullRequestRepositoryAccessAndMergeMethods(
 		issue: IssueModel,
 	): Promise<RepoAccessAndMergeMethods> {
-		const mergeOptions = await issue.githubRepository.getRepoAccessAndMergeMethods();
-		return mergeOptions;
+		const [mergeOptions, allowedByBaseBranch] = await Promise.all([
+			issue.githubRepository.getRepoAccessAndMergeMethods(),
+			issue instanceof PullRequestModel && issue.isOpen ? issue.githubRepository.getMergeMethodsAllowedByRules(issue.base.ref) : undefined,
+		]);
+		if (!allowedByBaseBranch) {
+			return mergeOptions;
+		}
+		const { merge, squash, rebase } = mergeOptions.mergeMethodsAvailability;
+		const mergeMethodsAvailability = {
+			// Stays available, because merging a release back into a branch that only allows squashing needs a merge commit,
+			// which those who can bypass the rules can create.
+			merge,
+			squash: squash && allowedByBaseBranch.includes('squash'),
+			rebase: rebase && allowedByBaseBranch.includes('rebase'),
+		};
+		return Object.values(mergeMethodsAvailability).some(available => available)
+			? { ...mergeOptions, mergeMethodsAvailability, allowedByBaseBranch }
+			: mergeOptions;
 	}
 
 	async mergeQueueMethodForBranch(branch: string, owner: string, repoName: string): Promise<MergeMethod | undefined> {

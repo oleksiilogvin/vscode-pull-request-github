@@ -628,7 +628,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 			const mergeMethodsAvailability = repositoryAccess!.mergeMethodsAvailability;
 
-			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability);
+			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability, repositoryAccess!.allowedByBaseBranch);
 			this._existingReviewers = parseReviewers([], timelineEvents, pullRequest.author);
 			const reviewState = this.getCurrentUserReviewState(this._existingReviewers, currentUser);
 
@@ -2108,13 +2108,18 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 export function getDefaultMergeMethod(
 	methodsAvailability: MergeMethodsAvailability,
+	allowedByBaseBranch?: MergeMethod[],
 ): MergeMethod {
+	const methods: MergeMethod[] = ['merge', 'squash', 'rebase'];
+	const allowed = methods.filter(method => methodsAvailability[method] && (!allowedByBaseBranch || allowedByBaseBranch.includes(method)));
 	const userPreferred = vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<MergeMethod>(DEFAULT_MERGE_METHOD);
 	// Use default merge method specified by user if it is available
-	if (userPreferred && methodsAvailability.hasOwnProperty(userPreferred) && methodsAvailability[userPreferred]) {
+	if (userPreferred && allowed.includes(userPreferred)) {
 		return userPreferred;
 	}
-	const methods: MergeMethod[] = ['merge', 'squash', 'rebase'];
+	if (allowed.length) {
+		return allowed[0];
+	}
 	// GitHub requires to have at least one merge method to be enabled; use first available as default
 	return methods.find(method => methodsAvailability[method])!;
 }
