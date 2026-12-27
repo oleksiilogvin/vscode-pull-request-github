@@ -213,19 +213,19 @@ describe('PullRequestManager', function () {
 			['GET /repos/{owner}/{repo}/rules/branches/{branch}', { owner: 'owner', repo: 'repo', branch, per_page: 100 }],
 			[{ type: 'deletion' }, ...restrictions.map(methods => ({ type: 'pull_request', parameters: { allowed_merge_methods: methods } }))]);
 
-		const lookUp = async (base: string, state: 'open' | 'closed' = 'open') => {
-			const rest = new PullRequestBuilder().number(1).base(ref => ref.ref(base)).build();
+		const lookUp = async (base: string, state: 'open' | 'closed' = 'open', head = 'feature') => {
+			const rest = new PullRequestBuilder().number(1).base(ref => ref.ref(base)).head(ref => ref.ref(head)).build();
 			rest.state = state;
 			const model = new PullRequestModel(manager.credentialStore, telemetry, repo, repo.remote, convertRESTPullRequestToRawPullRequest(rest, repo));
-			const { mergeMethodsAvailability, allowedByBaseBranch } = await manager.getPullRequestRepositoryAccessAndMergeMethods(model);
-			return [mergeMethodsAvailability, getDefaultMergeMethod(mergeMethodsAvailability, allowedByBaseBranch)];
+			const { mergeMethodsAvailability, allowedMergeMethods } = await manager.getPullRequestRepositoryAccessAndMergeMethods(model);
+			return [mergeMethodsAvailability, getDefaultMergeMethod(mergeMethodsAvailability, allowedMergeMethods)];
 		};
 
-		const preferSquash = () => {
+		const preferSquash = (mergeCommitBranches: string[] = []) => {
 			const getConfiguration = workspace.getConfiguration;
 			sinon.stub(workspace, 'getConfiguration').callsFake((section, scope) => {
 				const configuration = getConfiguration(section, scope);
-				return { ...configuration, get: (key: string, fallback?: unknown) => key === 'defaultMergeMethod' ? 'squash' : configuration.get(key, fallback) } as WorkspaceConfiguration;
+				return { ...configuration, get: (key: string, fallback?: unknown) => key === 'defaultMergeMethod' ? 'squash' : key === 'mergeCommitBranches' ? mergeCommitBranches : configuration.get(key, fallback) } as WorkspaceConfiguration;
 			});
 		};
 
@@ -240,6 +240,18 @@ describe('PullRequestManager', function () {
 			allowBranch('develop', ['squash']);
 
 			assert.deepStrictEqual(await lookUp('develop'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+		});
+
+		it('only offers a merge commit from a branch that is set to need one, whatever the base branch allows', async function () {
+			preferSquash(['merge-back/*', 'main']);
+			const onlyMerge = [{ merge: true, squash: false, rebase: false }, 'merge'];
+
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'merge-back/v2026.12.14'), onlyMerge);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'main'), onlyMerge);
+
+			allowBranch('develop', ['squash']);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'feature/main'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'bugfix/merge-back/x'), [{ merge: true, squash: true, rebase: false }, 'squash']);
 		});
 
 		it('only offers what every rule allows', async function () {

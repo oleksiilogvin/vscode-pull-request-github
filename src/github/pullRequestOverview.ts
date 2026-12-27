@@ -628,7 +628,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 			const mergeMethodsAvailability = repositoryAccess!.mergeMethodsAvailability;
 
-			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability, repositoryAccess!.allowedByBaseBranch);
+			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability, repositoryAccess!.allowedMergeMethods);
 			this._existingReviewers = parseReviewers([], timelineEvents, pullRequest.author);
 			const reviewState = this.getCurrentUserReviewState(this._existingReviewers, currentUser);
 
@@ -2108,10 +2108,10 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 export function getDefaultMergeMethod(
 	methodsAvailability: MergeMethodsAvailability,
-	allowedByBaseBranch?: MergeMethod[],
+	allowedMergeMethods?: MergeMethod[],
 ): MergeMethod {
 	const methods: MergeMethod[] = ['merge', 'squash', 'rebase'];
-	const allowed = methods.filter(method => methodsAvailability[method] && (!allowedByBaseBranch || allowedByBaseBranch.includes(method)));
+	const allowed = methods.filter(method => methodsAvailability[method] && (!allowedMergeMethods || allowedMergeMethods.includes(method)));
 	const userPreferred = vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<MergeMethod>(DEFAULT_MERGE_METHOD);
 	// Use default merge method specified by user if it is available
 	if (userPreferred && allowed.includes(userPreferred)) {

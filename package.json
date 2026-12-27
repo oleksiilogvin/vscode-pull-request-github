@@ -292,6 +292,14 @@
 					"default": "merge",
 					"description": "%githubPullRequests.defaultMergeMethod.description%"
 				},
+				"githubPullRequests.mergeCommitBranches": {
+					"type": "array",
+					"default": [],
+					"items": {
+						"type": "string"
+					},
+					"markdownDescription": "%githubPullRequests.mergeCommitBranches.markdownDescription%"
+				},
 				"githubPullRequests.showNotApprovedByMe": {
 					"type": "boolean",
 					"default": false,

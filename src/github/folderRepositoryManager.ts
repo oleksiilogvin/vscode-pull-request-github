@@ -51,6 +51,7 @@ import {
 	DISABLE_AI_FEATURES,
 	GIT,
 	GITHUB_ENTERPRISE,
+	MERGE_COMMIT_BRANCHES,
 	POST_DONE,
 	PR_SETTINGS_NAMESPACE,
 	PULL_BEFORE_CHECKOUT,
@@ -2524,14 +2525,24 @@ export class FolderRepositoryManager extends Disposable {
 		return branch;
 	}
 
+	private isMergeCommitBranch(branch: string | undefined): boolean {
+		const patterns = vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE, this.repository.rootUri).get<string[]>(MERGE_COMMIT_BRANCHES, []);
+		return !!branch && patterns.some(pattern =>
+			new RegExp(`^${pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(branch));
+	}
+
 	async getPullRequestRepositoryAccessAndMergeMethods(
 		issue: IssueModel,
 	): Promise<RepoAccessAndMergeMethods> {
-		const [mergeOptions, allowedByBaseBranch] = await Promise.all([
+		const needsMergeCommit = issue instanceof PullRequestModel && issue.isOpen && this.isMergeCommitBranch(issue.head?.ref);
+		const [mergeOptions, allowedMergeMethods] = await Promise.all([
 			issue.githubRepository.getRepoAccessAndMergeMethods(),
-			issue instanceof PullRequestModel && issue.isOpen ? issue.githubRepository.getMergeMethodsAllowedByRules(issue.base.ref) : undefined,
+			issue instanceof PullRequestModel && issue.isOpen && !needsMergeCommit ? issue.githubRepository.getMergeMethodsAllowedByRules(issue.base.ref) : undefined,
 		]);
-		if (!allowedByBaseBranch) {
+		if (needsMergeCommit && mergeOptions.mergeMethodsAvailability.merge) {
+			return { ...mergeOptions, mergeMethodsAvailability: { merge: true, squash: false, rebase: false }, allowedMergeMethods: ['merge'] };
+		}
+		if (!allowedMergeMethods) {
 			return mergeOptions;
 		}
 		const { merge, squash, rebase } = mergeOptions.mergeMethodsAvailability;
@@ -2539,11 +2550,11 @@ export class FolderRepositoryManager extends Disposable {
 			// Stays available, because merging a release back into a branch that only allows squashing needs a merge commit,
 			// which those who can bypass the rules can create.
 			merge,
-			squash: squash && allowedByBaseBranch.includes('squash'),
-			rebase: rebase && allowedByBaseBranch.includes('rebase'),
+			squash: squash && allowedMergeMethods.includes('squash'),
+			rebase: rebase && allowedMergeMethods.includes('rebase'),
 		};
 		return Object.values(mergeMethodsAvailability).some(available => available)
-			? { ...mergeOptions, mergeMethodsAvailability, allowedByBaseBranch }
+			? { ...mergeOptions, mergeMethodsAvailability, allowedMergeMethods }
 			: mergeOptions;
 	}
 
