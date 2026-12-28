@@ -882,6 +882,33 @@ describe('PullRequestManager', function () {
 			return pr;
 		}
 
+		it('uses local files only when the checkout contains the pull request head', async function () {
+			const pr = createForkPullRequest();
+			const head = pr.head!.sha;
+			Object.assign(repository.state.HEAD!, { commit: 'local' });
+			const getMergeBase = sinon.stub(repository, 'getMergeBase');
+			try {
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				manager.activePullRequest = pr;
+
+				getMergeBase.resolves('local');
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				getMergeBase.rejects(new Error('unknown commit'));
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				getMergeBase.resolves(head);
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), true);
+
+				getMergeBase.resetHistory();
+				Object.assign(repository.state.HEAD!, { commit: head });
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), true);
+				assert.ok(getMergeBase.notCalled);
+			} finally {
+				manager.activePullRequest = undefined;
+				pr.dispose();
+				pr.githubRepository.dispose();
+			}
+		});
+
 		it('cancels a fork checkout before handling uncommitted changes', async () => {
 			const pr = createForkPullRequest();
 			const file = Uri.joinPath(repository.rootUri, 'dirty.txt');

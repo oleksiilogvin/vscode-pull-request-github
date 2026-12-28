@@ -2097,7 +2097,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	): Promise<void> {
 		let headUri, baseUri: vscode.Uri;
 		const isSubmoduleChange = change instanceof InMemFileChange && !!change.submoduleChange;
-		const isActivePullRequest = !isSubmoduleChange && pullRequestModel.equals(folderManager.activePullRequest);
+		const isActivePullRequest = !isSubmoduleChange && await folderManager.canReviewLocalFiles(pullRequestModel);
 		if (!isSubmoduleChange && !isActivePullRequest && !this.canResolvePRUris(folderManager, pullRequestModel)) {
 			// Added and deleted files are read as empty on the side where they don't exist.
 			const headCommit = this.prepareGitHubCommitDiff(pullRequestModel);
@@ -2226,7 +2226,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	}
 
 	public static async getChangeModels(folderManager: FolderRepositoryManager, pullRequestModel: PullRequestModel): Promise<(RemoteFileChangeModel | InMemFileChangeModel)[]> {
-		const isCurrentPR = folderManager.activePullRequest?.number === pullRequestModel.number;
+		const isCurrentPR = await folderManager.canReviewLocalFiles(pullRequestModel);
 		const changes = pullRequestModel.fileChanges.size > 0 ? pullRequestModel.fileChanges.values() : await pullRequestModel.getFileChangesInfo(folderManager.repository);
 		const changeModels: (RemoteFileChangeModel | InMemFileChangeModel)[] = [];
 		for (const change of changes) {

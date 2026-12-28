@@ -16,6 +16,7 @@ import { ProgressHelper } from './progress';
 import { PullRequestsTreeDataProvider } from './prsTreeDataProvider';
 import { ReviewCommentController, SuggestionInformation } from './reviewCommentController';
 import { ReviewModel } from './reviewModel';
+import { getCommentingRanges } from '../common/commentingRanges';
 import { DiffChangeType, DiffHunk, parsePatch, splitIntoSmallerHunks } from '../common/diffHunk';
 import { commands } from '../common/executeCommands';
 import { GitChangeType, InMemFileChange, SlimFileChange } from '../common/file';
@@ -36,7 +37,7 @@ import {
 } from '../common/settingKeys';
 import { getReviewMode } from '../common/settingsUtils';
 import { ITelemetry } from '../common/telemetry';
-import { fromPRUri, fromReviewUri, KnownMediaExtensions, PRUriParams, Schemes, toReviewUri } from '../common/uri';
+import { fromPRUri, fromReviewUri, KnownMediaExtensions, PRUriParams, Schemes, toPRUri, toReviewUri } from '../common/uri';
 import { formatError, groupBy, onceEvent } from '../common/utils';
 import { FOCUS_REVIEW_MODE } from '../constants';
 import { GitHubCreatePullRequestLinkProvider } from '../github/createPRLinkProvider';
@@ -62,6 +63,8 @@ export class ReviewManager extends Disposable {
 	private _reviewCommentController: ReviewCommentController | undefined;
 	private _quickDiffProvider: vscode.Disposable | undefined;
 	private _inMemGitHubContentProvider: vscode.Disposable | undefined;
+	private _pullRequestDocumentComments: vscode.Disposable | undefined;
+	private _usesLocalFiles: boolean | undefined;
 
 	private _statusBarItem: vscode.StatusBarItem;
 	private _prNumber?: number;
@@ -757,6 +760,9 @@ export class ReviewManager extends Disposable {
 			// No meaningful state change; keep the previous commit SHA so polling
 			// doesn't treat this as a change on the next cycle.
 			this._lastCommitSha = oldLastCommitSha;
+			if (this._usesLocalFiles !== undefined && this._usesLocalFiles !== await this._folderRepoManager.isHeadInCheckout(pr)) {
+				await this.initializePullRequestData(pr);
+			}
 			return;
 		}
 		this._isShowingLastReviewChanges = pr.showChangesSinceReview;
@@ -1215,6 +1221,7 @@ export class ReviewManager extends Disposable {
 	private async getLocalChangeNodes(
 		pr: PullRequestModel & IResolvedPullRequestModel,
 		contentChanges: (InMemFileChange | SlimFileChange)[],
+		useLocalFiles: boolean,
 	): Promise<GitFileChangeNode[]> {
 		const nodes: GitFileChangeNode[] = [];
 		const mergeBase = pr.mergeBase || pr.base.sha;
@@ -1225,12 +1232,19 @@ export class ReviewManager extends Disposable {
 			const filePath = nodePath.join(this._repository.rootUri.path, change.fileName).replace(/\\/g, '/');
 			const uri = this._repository.rootUri.with({ path: filePath });
 
-			const modifiedFileUri =
-				change.status === GitChangeType.DELETE
+			const toPullRequestUri = (isBase: boolean) => {
+				const name = isBase && change.status === GitChangeType.RENAME ? change.previousFileName ?? change.fileName : change.fileName;
+				const path = nodePath.join(this._repository.rootUri.path, name).replace(/\\/g, '/');
+				return toPRUri(this._repository.rootUri.with({ path }), pr, change.baseCommit, headSha, change.fileName, isBase, change.status, change.previousFileName);
+			};
+
+			const modifiedFileUri = !useLocalFiles
+				? toPullRequestUri(false)
+				: change.status === GitChangeType.DELETE
 					? toReviewUri(uri, undefined, undefined, '', false, { base: false }, this._repository.rootUri)
 					: uri;
 
-			const originalFileUri = toReviewUri(
+			const originalFileUri = !useLocalFiles ? toPullRequestUri(true) : toReviewUri(
 				uri,
 				change.status === GitChangeType.RENAME ? change.previousFileName : change.fileName,
 				undefined,
@@ -1256,7 +1270,10 @@ export class ReviewManager extends Disposable {
 	private async initializePullRequestData(pr: PullRequestModel & IResolvedPullRequestModel): Promise<void> {
 		try {
 			const contentChanges = await pr.getFileChangesInfo(this._folderRepoManager.repository);
-			this._reviewModel.localFileChanges = await this.getLocalChangeNodes(pr, contentChanges);
+			const useLocalFiles = await this._folderRepoManager.isHeadInCheckout(pr);
+			this._reviewModel.localFileChanges = await this.getLocalChangeNodes(pr, contentChanges, useLocalFiles);
+			this._usesLocalFiles = useLocalFiles;
+			await this.updatePullRequestDocumentComments(pr, useLocalFiles);
 			await Promise.all([pr.initializeReviewThreadCacheAndReviewComments(), pr.initializePullRequestFileViewState()]);
 			this._folderRepoManager.setFileViewedContext();
 			const outdatedComments = pr.comments.filter(comment => comment.isOutdated || !comment.position);
@@ -1315,6 +1332,34 @@ export class ReviewManager extends Disposable {
 		} catch (e) {
 			Logger.error(`Failed to initialize PR data ${e}: ${e.message}`, this.id);
 		}
+	}
+
+	private async updatePullRequestDocumentComments(pr: PullRequestModel & IResolvedPullRequestModel, useLocalFiles: boolean): Promise<void> {
+		if (useLocalFiles) {
+			this._pullRequestDocumentComments?.dispose();
+			this._pullRequestDocumentComments = undefined;
+			return;
+		}
+		if (this._pullRequestDocumentComments) {
+			return;
+		}
+		await pr.githubRepository.ensureCommentsController();
+		const handler = pr.githubRepository.commentsHandler;
+		if (!handler || this._pullRequestDocumentComments || !pr.equals(this._folderRepoManager.activePullRequest)) {
+			return;
+		}
+		this._pullRequestDocumentComments = vscode.Disposable.from(
+			handler.registerCommentingRangeProvider(pr.number, {
+				provideCommentingRanges: async document => {
+					const params = fromPRUri(document.uri);
+					const change = this._reviewModel.localFileChanges.find(candidate => candidate.fileName === params?.fileName);
+					return params && change
+						? { ranges: getCommentingRanges(await change.changeModel.diffHunks(), params.isBase, this.id), enableFileComments: true }
+						: undefined;
+				},
+			}),
+			handler.registerCommentController(pr.number, pr, this._folderRepoManager),
+		);
 	}
 
 	private async registerGitHubInMemContentProvider() {
@@ -1616,6 +1661,9 @@ export class ReviewManager extends Disposable {
 
 		this._reviewCommentController?.dispose();
 		this._reviewCommentController = undefined;
+		this._pullRequestDocumentComments?.dispose();
+		this._pullRequestDocumentComments = undefined;
+		this._usesLocalFiles = undefined;
 		this._inMemGitHubContentProvider?.dispose();
 		this._inMemGitHubContentProvider = undefined;
 	}

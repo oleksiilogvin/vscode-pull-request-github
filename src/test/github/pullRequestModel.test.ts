@@ -1788,6 +1788,30 @@ describe('PullRequestModel', function () {
 				assert.deepStrictEqual(contents, [`${reviewedCommit}:/src/file.ts`, `${headCommit}:/src/file.ts`]);
 			});
 
+			for (const upToDate of [false, true]) {
+				it(`opens a renamed file from ${upToDate ? 'disk when the checkout is up to date' : 'the pull request when the checkout is behind'}`, async function () {
+					addLocalRepository(remote.remoteName);
+					const pr = new PullRequestBuilder().head(head => head.sha(headCommit)).build();
+					const model = new PullRequestModel(credentials, telemetry, repo, remote, convertRESTPullRequestToRawPullRequest(pr, repo));
+					Object.assign(localManager.repository.state.HEAD!, { commit: 'local' });
+					sinon.stub(localManager.repository, 'getMergeBase').resolves(upToDate ? headCommit : 'local');
+					localManager.activePullRequest = model;
+					const change = new InMemFileChange(reviewedCommit, GitChangeType.RENAME, 'src/new.ts', 'src/old.ts', '@@ -1 +1 @@\n-old\n+new', undefined, '', undefined);
+					model.fileChanges.set(change.fileName, change);
+					model.mergeBase = reviewedCommit;
+					const executeCommand = sinon.stub(vscode.commands, 'executeCommand').resolves();
+
+					await PullRequestModel.openDiff(localManager, model, change, 'new.ts');
+
+					const [, baseUri, headUri] = executeCommand.firstCall.args;
+					const [changeModel] = await PullRequestModel.getChangeModels(localManager, model);
+					for (const [base, head] of [[baseUri, headUri], [changeModel.parentFilePath, changeModel.filePath]]) {
+						assert.deepStrictEqual([base.scheme, head.scheme], upToDate ? [Schemes.Review, Schemes.File] : [Schemes.Pr, Schemes.Pr]);
+						assert.ok(head.path.endsWith('/src/new.ts'));
+					}
+				});
+			}
+
 			it('keeps opening pull request documents when the repository has the pull request remote', async function () {
 				addLocalRepository(remote.remoteName);
 

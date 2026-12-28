@@ -400,6 +400,24 @@ export class FolderRepositoryManager extends Disposable {
 		this._onDidChangeActivePullRequest.fire({ old: oldPR, new: pullRequest });
 	}
 
+	public async isHeadInCheckout(pullRequest: PullRequestModel): Promise<boolean> {
+		const checkedOut = this.repository.state.HEAD?.commit;
+		const head = pullRequest.head?.sha;
+		if (!checkedOut || !head || checkedOut === head) {
+			return true;
+		}
+		try {
+			return await this.repository.getMergeBase(checkedOut, head) === head;
+		} catch (e) {
+			Logger.debug(`The head of pull request #${pullRequest.number} is not available locally: ${formatError(e)}`, this.id);
+			return false;
+		}
+	}
+
+	public async canReviewLocalFiles(pullRequest: PullRequestModel): Promise<boolean> {
+		return pullRequest.equals(this.activePullRequest) && await this.isHeadInCheckout(pullRequest);
+	}
+
 	private disposeForkTrustWatcher(): void {
 		this._forkTrustWatcher?.disposable.dispose();
 		this._forkTrustWatcher = undefined;

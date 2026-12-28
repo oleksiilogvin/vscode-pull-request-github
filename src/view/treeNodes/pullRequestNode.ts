@@ -234,6 +234,7 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 			return [];
 		}
 
+		const useLocalFiles = await this._folderReposManager.canReviewLocalFiles(this.pullRequestModel);
 		return rawChanges.map(change => {
 			if (change instanceof SlimFileChange) {
 				const changeModel = new RemoteFileChangeModel(this._folderReposManager, change, this.pullRequestModel);
@@ -247,7 +248,7 @@ export class PRNode extends TreeNode implements vscode.CommentingRangeProvider2 
 
 			const changeModel = new InMemFileChangeModel(this._folderReposManager,
 				this.pullRequestModel as (PullRequestModel & IResolvedPullRequestModel),
-				change, isCurrentPR, mergeBase);
+				change, useLocalFiles, mergeBase);
 			const changedItem = new InMemFileChangeNode(
 				this._folderReposManager,
 				this,
