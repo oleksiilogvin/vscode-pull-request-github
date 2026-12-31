@@ -509,16 +509,20 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 	 * Keeps the webview's merge status and "update branch" offer current when the model changes after the panel loaded,
 	 * since moving the base branch does not change the PR's update time that the panel polls.
 	 */
-	private async refreshBranchStatus(baseOrHeadChanged: boolean): Promise<void> {
+	private async refreshBranchStatus(baseOrHeadChanged: boolean, onlyIfChanged: boolean = false): Promise<void> {
 		const item = this._item;
 		const updateSequence = this._updateSequence;
 		// Before the initial comparison finishes, only a base or head change can make its result stale.
 		const compareWithBase = baseOrHeadChanged || this._isBranchUpToDateWithBase !== undefined;
-		const branchStatusSequence = compareWithBase ? ++this._branchStatusSequence : this._branchStatusSequence;
+		// A comparison that may publish nothing must not replace one that will.
+		const branchStatusSequence = compareWithBase && !onlyIfChanged ? ++this._branchStatusSequence : this._branchStatusSequence;
 		try {
 			if (compareWithBase) {
 				const isBranchUpToDateWithBase = await this._folderRepositoryManager.isHeadUpToDateWithBase(item);
 				if (this.isDisposed || item !== this._item || updateSequence !== this._updateSequence || branchStatusSequence !== this._branchStatusSequence) {
+					return;
+				}
+				if (onlyIfChanged && isBranchUpToDateWithBase === this._isBranchUpToDateWithBase) {
 					return;
 				}
 				this._isBranchUpToDateWithBase = isBranchUpToDateWithBase;
@@ -535,6 +539,12 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 			});
 		} catch (error) {
 			Logger.error(`Failed to refresh branch status: ${formatError(error)}`, PullRequestOverviewPanel.ID);
+		}
+	}
+
+	protected override async onDidPollWithoutUpdates(): Promise<void> {
+		if (this._item.isOpen) {
+			await this.refreshBranchStatus(true, true);
 		}
 	}
 

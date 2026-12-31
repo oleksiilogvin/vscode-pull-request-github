@@ -262,6 +262,9 @@ export class IssueOverviewPanel<TItem extends IssueModel = IssueModel> extends W
 		}
 	}
 
+	/** Called when polling finds no updates, to check what can change without changing the item's update time. */
+	protected async onDidPollWithoutUpdates(): Promise<void> { }
+
 	private timeout: NodeJS.Timeout | undefined = undefined;
 	private lastRefreshTime: Date | undefined;
 	private pollForUpdates(isVisible: boolean, refreshImmediately: boolean = false): void {
@@ -282,6 +285,8 @@ export class IssueOverviewPanel<TItem extends IssueModel = IssueModel> extends W
 				}
 				if (lastRefreshTime.getTime() > previousRefreshTime.getTime()) {
 					await this.refreshPanel();
+				} else {
+					void this.onDidPollWithoutUpdates();
 				}
 				this.lastRefreshTime = lastRefreshTime;
 			} catch (error) {

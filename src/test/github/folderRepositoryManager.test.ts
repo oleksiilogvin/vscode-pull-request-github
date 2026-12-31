@@ -1150,6 +1150,37 @@ describe('PullRequestManager', function () {
 	});
 
 	describe('updateBranch', function () {
+		it('updates a conflict-free branch on GitHub while the checkout has changes, without pulling', async function () {
+			const url = 'https://github.com/aaa/bbb.git';
+			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);
+			const githubRepository = new GitHubRepository(1, remote, Uri.file('C:\\users\\test\\repo'), manager.credentialStore, telemetry);
+			const prItem = convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().build(), githubRepository);
+			const pr = new PullRequestModel(manager.credentialStore, telemetry, githubRepository, remote, prItem);
+			sinon.stub(pr, 'isActive').get(() => true);
+			sinon.stub(manager.repository.state, 'workingTreeChanges').value([{}]);
+			sinon.stub(manager, 'isHeadUpToDateWithBase').resolves(false);
+			sinon.stub(manager, 'canPullActivePullRequest').resolves(true);
+			const pull = sinon.stub(manager.repository, 'pull').resolves();
+			const updateOnGitHub = sinon.stub(pr, 'updateBranchWithGraphQL').resolves(true);
+			sinon.stub(pr, 'getMergeability').resolves({ mergeability: PullRequestMergeability.Mergeable });
+			let reply: Partial<PullRequest> | undefined;
+			const context: ReviewContext = {
+				item: pr,
+				folderRepositoryManager: manager,
+				existingReviewers: [],
+				postMessage: sinon.stub().resolves(),
+				replyMessage: (_message, response) => reply = response,
+				throwError: sinon.stub(),
+				getTimeline: sinon.stub().resolves([]),
+			};
+
+			await PullRequestReviewCommon.updateBranch(context, { req: '1', command: 'pr.update-branch', args: '' }, sinon.stub().resolves());
+
+			assert(updateOnGitHub.calledOnce);
+			assert(pull.notCalled);
+			assert.strictEqual(reply?.canUpdateBranch, false);
+		});
+
 		it('reports that the branch is up to date after a successful update', async function () {
 			const url = 'https://github.com/aaa/bbb.git';
 			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);

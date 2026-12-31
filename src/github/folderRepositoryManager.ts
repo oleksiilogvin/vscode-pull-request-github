@@ -2894,7 +2894,8 @@ export class FolderRepositoryManager extends Disposable {
 				{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating branch...') },
 				async () => {
 					const success = await pullRequest.updateBranchWithGraphQL();
-					if (success && pullRequest.isActive && await this.canPullActivePullRequest(pullRequest)) {
+					const { workingTreeChanges, indexChanges } = this.repository.state;
+					if (success && pullRequest.isActive && !workingTreeChanges.length && !indexChanges.length && await this.canPullActivePullRequest(pullRequest)) {
 						await this.repository.pull();
 					}
 					return success;

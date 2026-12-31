@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { openItemOnGitHub } from '../commands';
 import { addAttestationCommit, isAttestationCommitsEnabled } from './attestationCommit';
 import { FolderRepositoryManager } from './folderRepositoryManager';
-import { GithubItemStateEnum, IAccount, MergeMethod, PullRequestStack, ReviewEventEnum, ReviewState } from './interface';
+import { GithubItemStateEnum, IAccount, MergeMethod, PullRequestMergeability, PullRequestStack, ReviewEventEnum, ReviewState } from './interface';
 import { isCopilotOnMyBehalf, PullRequestModel } from './pullRequestModel';
 import { getDefaultMergeMethod } from './pullRequestOverview';
 import { PullRequestReviewCommon, ReviewContext } from './pullRequestReviewCommon';
@@ -285,6 +285,10 @@ export class PullRequestViewProvider extends WebviewViewBase implements vscode.W
 				pullRequestModel.validateDraftMode(),
 				pullRequestModel.getCoAuthors(),
 				this._folderRepositoryManager.mergeQueueMethodForBranch(pullRequestModel.base.ref, pullRequestModel.remote.owner, pullRequestModel.remote.repositoryName),
+				this._folderRepositoryManager.isHeadUpToDateWithBase(pullRequestModel).catch(e => {
+					Logger.error(`Failed to compare the branch with its base: ${formatError(e)}`, PullRequestViewProvider.name);
+					return undefined;
+				}),
 				ensureEmojis(this._folderRepositoryManager.context),
 			]);
 			const clearingPromise = updatingPromise.finally(() => {
@@ -293,7 +297,7 @@ export class PullRequestViewProvider extends WebviewViewBase implements vscode.W
 				}
 			});
 			this._updatingPromise = clearingPromise;
-			const [pullRequest, repositoryAccess, timelineEvents, requestedReviewers, branchInfo, defaultBranch, currentUser, viewerCanEdit, hasReviewDraft, coAuthors, mergeQueueMethod] = await updatingPromise;
+			const [pullRequest, repositoryAccess, timelineEvents, requestedReviewers, branchInfo, defaultBranch, currentUser, viewerCanEdit, hasReviewDraft, coAuthors, mergeQueueMethod, isBranchUpToDateWithBase] = await updatingPromise;
 
 			if (!pullRequest) {
 				throw new Error(
@@ -374,7 +378,8 @@ export class PullRequestViewProvider extends WebviewViewBase implements vscode.W
 				isDraft: pullRequest.isDraft,
 				status: null,
 				reviewRequirement: null,
-				canUpdateBranch: !!pullRequest.item.viewerCanUpdate,
+				canUpdateBranch: !!pullRequest.item.viewerCanUpdate
+					&& (isBranchUpToDateWithBase === false || pullRequest.item.mergeable === PullRequestMergeability.Conflict),
 				events: timelineEvents,
 				mergeMethodsAvailability,
 				defaultMergeMethod,

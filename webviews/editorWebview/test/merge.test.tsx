@@ -587,8 +587,41 @@ describe('Merge section', function () {
 		const view = renderSection(pr, context);
 
 		assert.deepStrictEqual(headings(view.container), ['Branch is behind main']);
-		fireEvent.click(view.getByText('Update with Merge Commit'));
+		fireEvent.click(view.getByText('Update Branch'));
 		assert(updateBranch.calledOnce);
+	});
+
+	it('offers to update a branch that is behind in a row of its own while the rules are not met', function () {
+		const pr = new PullRequestBuilder().canUpdateBranch(true).mergeable(PullRequestMergeability.NotMergeable).build();
+		const context = new PRContext(pr);
+		const updateBranch = sinon.stub(context, 'updateBranch').resolves();
+
+		const view = renderSection(pr, context);
+
+		assert.deepStrictEqual(headings(view.container), ['Branch protection rules not met', 'Branch is out of date']);
+		const button = view.getByText('Update Branch');
+		assert(button.closest('.status-item')?.textContent?.includes('Branch is out of date'));
+		fireEvent.click(button);
+		assert(updateBranch.calledOnce);
+	});
+
+	it('offers to update a branch that is behind in the sidebar', function () {
+		for (const mergeable of [PullRequestMergeability.Mergeable, PullRequestMergeability.Behind, PullRequestMergeability.NotMergeable]) {
+			for (const canUpdateBranch of [true, false]) {
+				const pr = new PullRequestBuilder().canUpdateBranch(canUpdateBranch).mergeable(mergeable).build();
+				const context = new PRContext(pr);
+				const updateBranch = sinon.stub(context, 'updateBranch').resolves();
+				const view = render(<PullRequestContext.Provider value={context}><StatusChecksSection pr={pr} isSimple={true} /></PullRequestContext.Provider>);
+
+				const button = view.queryByText('Update Branch');
+				assert.strictEqual(!!button, canUpdateBranch);
+				if (button) {
+					fireEvent.click(button);
+					assert(updateBranch.calledOnce);
+				}
+				view.unmount();
+			}
+		}
 	});
 
 	it('merges with the method that is chosen from the merge button menu', function () {

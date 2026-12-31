@@ -386,15 +386,15 @@ function getBranchStatus(pr: PullRequest): BranchStatusInfo {
 				state: 'warning',
 				heading: 'Branch is out of date',
 				detail: <>This branch doesn't have the latest commits from {base}.</>,
-				mergeCommitAction: canMergeCommit ? 'Update with Merge Commit' : undefined,
+				mergeCommitAction: canMergeCommit ? 'Update Branch' : undefined,
 				offerStackUpdate: canUpdateStack,
 			};
 		case PullRequestMergeability.NotMergeable:
 			return {
 				state: isWaitingForRequirements(pr) ? 'warning' : 'failure',
 				heading: 'Branch protection rules not met',
-				detail: <>The rules for {base} must be met before merging.{canMergeCommit ? <> This branch is also behind {base}.</> : null}</>,
-				mergeCommitAction: canMergeCommit ? 'Update with Merge Commit' : undefined,
+				detail: <>The rules for {base} must be met before merging.</>,
+				mergeCommitAction: canMergeCommit ? 'Update Branch' : undefined,
 				offerStackUpdate: canUpdateStack,
 			};
 		case PullRequestMergeability.Mergeable:
@@ -403,7 +403,7 @@ function getBranchStatus(pr: PullRequest): BranchStatusInfo {
 					state: 'info',
 					heading: <>Branch is behind {base}</>,
 					detail: 'No conflicts, and updating isn\'t required to merge.',
-					mergeCommitAction: 'Update with Merge Commit',
+					mergeCommitAction: 'Update Branch',
 					offerStackUpdate: false,
 				};
 			}
@@ -435,12 +435,23 @@ const BranchStatus = ({ pr, stackActions }: { pr: PullRequest; stackActions: Sta
 		: mergeCommitAction
 			? <button className="secondary" onClick={update} disabled={busy}>{busy ? progress : mergeCommitAction}</button>
 			: undefined;
+	if (action && !offerStackUpdate && pr.mergeable === PullRequestMergeability.NotMergeable) {
+		// Updating the branch doesn't meet the rules, so like on GitHub it has a row of its own.
+		return <>
+			<StatusRow state={state} heading={heading} detail={detail} />
+			<StatusRow
+				state="warning"
+				heading="Branch is out of date"
+				detail={<>Merge the latest changes from <BaseBranch pr={pr} /> into this branch.</>}
+				action={action}
+			/>
+		</>;
+	}
 	return <StatusRow state={state} heading={heading} detail={detail} action={action} />;
 };
 
 /**
  * The sidebar's status of the branch, with the actions that merge the pull request below it in the same item of the section.
- * Unlike the editor, the sidebar only offers to update the branch to resolve conflicts.
  */
 const SimpleMergeStatusAndActions = ({ pr, stackActions }: { pr: PullRequest; stackActions: StackActions }) => {
 	const { updateBranch } = useContext(PullRequestContext);
@@ -467,8 +478,11 @@ const SimpleMergeStatusAndActions = ({ pr, stackActions }: { pr: PullRequest; st
 	let button: React.ReactNode = null;
 	if (canUpdatePullRequestStack(pr) && (pr.mergeable === PullRequestMergeability.Conflict || stackHasConflicts)) {
 		button = <StackUpdateButton pr={pr} actions={stackActions} />;
-	} else if (pr.mergeable === PullRequestMergeability.Conflict && pr.canUpdateBranch && !pr.stack && isStackMembershipKnown(pr) && !pr.stackLoadError) {
-		button = <button className="secondary" onClick={() => run(updateBranch)} disabled={busy}>{busy ? 'Resolving Conflicts...' : 'Resolve Conflicts'}</button>;
+	} else if (pr.canUpdateBranch && !pr.stack && isStackMembershipKnown(pr) && !pr.stackLoadError) {
+		const [label, progress] = pr.mergeable === PullRequestMergeability.Conflict
+			? ['Resolve Conflicts', 'Resolving Conflicts...']
+			: ['Update Branch', 'Updating...'];
+		button = <button className="secondary" onClick={() => run(updateBranch)} disabled={busy}>{busy ? progress : label}</button>;
 	}
 	return (
 		<div>

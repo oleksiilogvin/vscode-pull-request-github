@@ -1410,6 +1410,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			return true;
 		} catch (e) {
 			Logger.error(`Updating branch using GraphQL UpdatePullRequestBranch mutation failed: ${e}`, GitHubRepository.ID);
+			void vscode.window.showErrorMessage(vscode.l10n.t('Unable to update the branch. {0}', formatError(e)));
 			return false;
 		}
 	}

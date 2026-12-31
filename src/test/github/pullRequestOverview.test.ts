@@ -2089,6 +2089,28 @@ describe('PullRequestOverview', function () {
 			assert.strictEqual(update?.allowAutoMerge, true);
 		});
 
+		it('offers to update the branch when polling finds that the base branch moved ahead', async function () {
+			const { panel, upToDate, branchStatusUpdates, lastBranchStatusUpdate } = await openPanel();
+			upToDate.resolves(true);
+			await (panel as any).onDidPollWithoutUpdates();
+			assert.strictEqual(branchStatusUpdates().length, 0);
+
+			upToDate.resolves(false);
+			await (panel as any).onDidPollWithoutUpdates();
+
+			assert.strictEqual(lastBranchStatusUpdate()?.canUpdateBranch, true);
+		});
+
+		it('offers to update the branch when polling after the first comparison failed', async function () {
+			const { panel, upToDate, lastBranchStatusUpdate } = await openPanel();
+			(panel as any)._isBranchUpToDateWithBase = undefined;
+			upToDate.resolves(false);
+
+			await (panel as any).onDidPollWithoutUpdates();
+
+			assert.strictEqual(lastBranchStatusUpdate()?.canUpdateBranch, true);
+		});
+
 		it('ignores an older comparison that finishes after a newer one', async function () {
 			const { panel, upToDate, branchStatusUpdates } = await openPanel();
 			let releaseOlder!: (value: boolean) => void;

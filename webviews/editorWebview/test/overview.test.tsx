@@ -997,7 +997,7 @@ describe('Overview', function () {
 			if (mergeable === PullRequestMergeability.Behind) {
 				assert(out.getByText('Branch is out of date'));
 			}
-			assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+			assert.strictEqual(out.queryByText(/Update branch/i), null);
 			out.unmount();
 		}
 	});
@@ -1022,7 +1022,7 @@ describe('Overview', function () {
 		assert.strictEqual(button.closest('.stack-section'), null);
 		assert(button.closest('.status-item')?.textContent?.includes('Branch is out of date'));
 		assert.strictEqual(out.queryAllByText('Update Stack').length, 1);
-		assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+		assert.strictEqual(out.queryByText(/Update branch/i), null);
 		fireEvent.click(button);
 		assert(updateStack.calledOnce);
 		assert(updateBranch.notCalled);
@@ -1046,7 +1046,7 @@ describe('Overview', function () {
 
 		assert.strictEqual(out.getByText('Update Stack').closest('.stack-section'), null);
 		assert.strictEqual(out.queryAllByText('Update Stack').length, 1);
-		assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+		assert.strictEqual(out.queryByText(/Update branch/i), null);
 		fireEvent.click(out.getByText('Update Stack'));
 		assert(updateStack.calledOnce);
 	});
@@ -1095,7 +1095,7 @@ describe('Overview', function () {
 
 		assert.strictEqual(out.getByText('Update Stack').closest('.stack-section'), null);
 		assert.strictEqual(out.queryAllByText('Update Stack').length, 1);
-		assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+		assert.strictEqual(out.queryByText(/Update branch/i), null);
 		fireEvent.click(out.getByText('Update Stack'));
 		assert(updateStack.calledOnce);
 		assert(updateBranch.notCalled);
@@ -1105,7 +1105,7 @@ describe('Overview', function () {
 		for (const mergeable of [PullRequestMergeability.Behind, PullRequestMergeability.Mergeable]) {
 			const pr = new PullRequestBuilder().canUpdateBranch(true).mergeable(mergeable).build();
 			const out = render(<PullRequestContext.Provider value={new PRContext(pr)}><Overview {...pr} /></PullRequestContext.Provider>);
-			assert(out.getByText(/Update with merge commit/i));
+			assert(out.getByText(/Update branch/i));
 			out.unmount();
 		}
 		const pr = new PullRequestBuilder().canUpdateBranch(true).mergeable(PullRequestMergeability.Conflict).build();
@@ -1258,7 +1258,7 @@ describe('Overview', function () {
 		for (const change of [{ stackLoaded: false }, { stackLoadError: true }]) {
 			const pr = { ...new PullRequestBuilder().canUpdateBranch(true).mergeable(PullRequestMergeability.Behind).build(), ...change };
 			const out = render(<PullRequestContext.Provider value={new PRContext(pr)}><Overview {...pr} /></PullRequestContext.Provider>);
-			assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+			assert.strictEqual(out.queryByText(/Update branch/i), null);
 			out.unmount();
 		}
 	});
@@ -1274,7 +1274,7 @@ describe('Overview', function () {
 			const out = render(<PullRequestContext.Provider value={new PRContext(pr)}><Overview {...pr} /></PullRequestContext.Provider>);
 
 			assert.strictEqual(!!out.container.querySelector('.stack-merge'), offered, `#${number}`);
-			assert.strictEqual(out.queryByText(/Update with merge commit/i), null);
+			assert.strictEqual(out.queryByText(/Update branch/i), null);
 			out.unmount();
 		}
 	});
@@ -1639,7 +1639,7 @@ describe('Overview', function () {
 
 		const behind = { ...new PullRequestBuilder().canUpdateBranch(true).mergeable(PullRequestMergeability.Behind).build(), stack: null, stackLoaded: false };
 		const updating = render(<PullRequestContext.Provider value={new PRContext(behind)}><Overview {...behind} /></PullRequestContext.Provider>);
-		assert(updating.queryByText(/Update with merge commit/i));
+		assert(updating.queryByText(/Update branch/i));
 	});
 
 	it('shows a stack loaded with the pull request while the merge status of its pull requests is checked', function () {
