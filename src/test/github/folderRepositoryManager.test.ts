@@ -13,6 +13,7 @@ import { MockGitHubRepository } from '../mocks/mockGitHubRepository';
 import { MockTelemetry } from '../mocks/mockTelemetry';
 import { MockCommandRegistry } from '../mocks/mockCommandRegistry';
 import { PullRequestModel } from '../../github/pullRequestModel';
+import { getDefaultMergeMethod } from '../../github/pullRequestOverview';
 import { PullRequestGitHelper } from '../../github/pullRequestGitHelper';
 import { GitHubRemote, Remote } from '../../common/remote';
 import { Protocol } from '../../common/protocol';
@@ -24,7 +25,7 @@ import { GitApiImpl, RefType, Status } from '../../api/api1';
 import { CredentialStore } from '../../github/credentials';
 import { LoggingOctokit, RateLogger } from '../../github/loggingOctokit';
 import { MockExtensionContext } from '../mocks/mockExtensionContext';
-import { commands, env, EventEmitter, QuickPickItem, Uri, window, workspace } from 'vscode';
+import { commands, env, EventEmitter, QuickPickItem, Uri, window, workspace, WorkspaceConfiguration } from 'vscode';
 import { AuthProvider, GitHubServerType } from '../../common/authentication';
 import { CreatePullRequestHelper } from '../../view/createPullRequestHelper';
 import { ReviewsManager } from '../../view/reviewsManager';
@@ -191,6 +192,89 @@ describe('PullRequestManager', function () {
 				sinon.assert.calledTwice(getMetadata);
 			});
 		}
+	});
+
+	describe('merge methods that the base branch allows', function () {
+		const all = { merge: true, squash: true, rebase: true };
+		let repo: MockGitHubRepository;
+
+		beforeEach(function () {
+			const url = 'https://github.com/owner/repo';
+			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);
+			repo = new MockGitHubRepository(remote, manager.credentialStore, telemetry, sinon);
+			sinon.stub(repo, 'getRepoAccessAndMergeMethods').resolves({ hasWritePermission: true, mergeMethodsAvailability: all, viewerCanAutoMerge: false });
+		});
+
+		afterEach(function () {
+			repo.dispose();
+		});
+
+		const allowBranch = (branch: string, ...restrictions: string[][]) => repo.queryProvider.expectOctokitRequest(['request'],
+			['GET /repos/{owner}/{repo}/rules/branches/{branch}', { owner: 'owner', repo: 'repo', branch, per_page: 100 }],
+			[{ type: 'deletion' }, ...restrictions.map(methods => ({ type: 'pull_request', parameters: { allowed_merge_methods: methods } }))]);
+
+		const lookUp = async (base: string, state: 'open' | 'closed' = 'open', head = 'feature') => {
+			const rest = new PullRequestBuilder().number(1).base(ref => ref.ref(base)).head(ref => ref.ref(head)).build();
+			rest.state = state;
+			const model = new PullRequestModel(manager.credentialStore, telemetry, repo, repo.remote, convertRESTPullRequestToRawPullRequest(rest, repo));
+			const { mergeMethodsAvailability, allowedMergeMethods } = await manager.getPullRequestRepositoryAccessAndMergeMethods(model);
+			return [mergeMethodsAvailability, getDefaultMergeMethod(mergeMethodsAvailability, allowedMergeMethods)];
+		};
+
+		const preferSquash = (mergeCommitBranches: string[] = []) => {
+			const getConfiguration = workspace.getConfiguration;
+			sinon.stub(workspace, 'getConfiguration').callsFake((section, scope) => {
+				const configuration = getConfiguration(section, scope);
+				return { ...configuration, get: (key: string, fallback?: unknown) => key === 'defaultMergeMethod' ? 'squash' : key === 'mergeCommitBranches' ? mergeCommitBranches : configuration.get(key, fallback) } as WorkspaceConfiguration;
+			});
+		};
+
+		it('only offers a merge commit for a branch that only allows one, whatever the preferred method', async function () {
+			preferSquash();
+			allowBranch('main', ['merge']);
+
+			assert.deepStrictEqual(await lookUp('main'), [{ merge: true, squash: false, rebase: false }, 'merge']);
+		});
+
+		it('defaults to squashing for a branch that only allows it, and keeps the merge commit for merging a release back', async function () {
+			allowBranch('develop', ['squash']);
+
+			assert.deepStrictEqual(await lookUp('develop'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+		});
+
+		it('only offers a merge commit from a branch that is set to need one, whatever the base branch allows', async function () {
+			preferSquash(['merge-back/*', 'main']);
+			const onlyMerge = [{ merge: true, squash: false, rebase: false }, 'merge'];
+
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'merge-back/v2026.12.14'), onlyMerge);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'main'), onlyMerge);
+
+			allowBranch('develop', ['squash']);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'feature/main'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+			assert.deepStrictEqual(await lookUp('develop', 'open', 'bugfix/merge-back/x'), [{ merge: true, squash: true, rebase: false }, 'squash']);
+		});
+
+		it('only offers what every rule allows', async function () {
+			allowBranch('main', ['merge', 'squash'], ['merge', 'rebase']);
+
+			assert.deepStrictEqual(await lookUp('main'), [{ merge: true, squash: false, rebase: false }, 'merge']);
+		});
+
+		it('offers what the repository allows without a rule, or when the rules cannot be read', async function () {
+			preferSquash();
+			allowBranch('feature');
+			assert.deepStrictEqual(await lookUp('feature'), [all, 'squash']);
+
+			sinon.stub(repo, 'ensure').rejects(new Error('Not Found'));
+			assert.deepStrictEqual(await lookUp('main'), [all, 'squash']);
+		});
+
+		it('does not look up the rules for a closed pull request', async function () {
+			const rules = sinon.spy(repo, 'getMergeMethodsAllowedByRules');
+
+			assert.deepStrictEqual((await lookUp('main', 'closed'))[0], all);
+			sinon.assert.notCalled(rules);
+		});
 	});
 
 	describe('openWorktreeRepository', function () {
@@ -798,6 +882,33 @@ describe('PullRequestManager', function () {
 			return pr;
 		}
 
+		it('uses local files only when the checkout contains the pull request head', async function () {
+			const pr = createForkPullRequest();
+			const head = pr.head!.sha;
+			Object.assign(repository.state.HEAD!, { commit: 'local' });
+			const getMergeBase = sinon.stub(repository, 'getMergeBase');
+			try {
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				manager.activePullRequest = pr;
+
+				getMergeBase.resolves('local');
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				getMergeBase.rejects(new Error('unknown commit'));
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), false);
+				getMergeBase.resolves(head);
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), true);
+
+				getMergeBase.resetHistory();
+				Object.assign(repository.state.HEAD!, { commit: head });
+				assert.strictEqual(await manager.canReviewLocalFiles(pr), true);
+				assert.ok(getMergeBase.notCalled);
+			} finally {
+				manager.activePullRequest = undefined;
+				pr.dispose();
+				pr.githubRepository.dispose();
+			}
+		});
+
 		it('cancels a fork checkout before handling uncommitted changes', async () => {
 			const pr = createForkPullRequest();
 			const file = Uri.joinPath(repository.rootUri, 'dirty.txt');
@@ -1039,6 +1150,37 @@ describe('PullRequestManager', function () {
 	});
 
 	describe('updateBranch', function () {
+		it('updates a conflict-free branch on GitHub while the checkout has changes, without pulling', async function () {
+			const url = 'https://github.com/aaa/bbb.git';
+			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);
+			const githubRepository = new GitHubRepository(1, remote, Uri.file('C:\\users\\test\\repo'), manager.credentialStore, telemetry);
+			const prItem = convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().build(), githubRepository);
+			const pr = new PullRequestModel(manager.credentialStore, telemetry, githubRepository, remote, prItem);
+			sinon.stub(pr, 'isActive').get(() => true);
+			sinon.stub(manager.repository.state, 'workingTreeChanges').value([{}]);
+			sinon.stub(manager, 'isHeadUpToDateWithBase').resolves(false);
+			sinon.stub(manager, 'canPullActivePullRequest').resolves(true);
+			const pull = sinon.stub(manager.repository, 'pull').resolves();
+			const updateOnGitHub = sinon.stub(pr, 'updateBranchWithGraphQL').resolves(true);
+			sinon.stub(pr, 'getMergeability').resolves({ mergeability: PullRequestMergeability.Mergeable });
+			let reply: Partial<PullRequest> | undefined;
+			const context: ReviewContext = {
+				item: pr,
+				folderRepositoryManager: manager,
+				existingReviewers: [],
+				postMessage: sinon.stub().resolves(),
+				replyMessage: (_message, response) => reply = response,
+				throwError: sinon.stub(),
+				getTimeline: sinon.stub().resolves([]),
+			};
+
+			await PullRequestReviewCommon.updateBranch(context, { req: '1', command: 'pr.update-branch', args: '' }, sinon.stub().resolves());
+
+			assert(updateOnGitHub.calledOnce);
+			assert(pull.notCalled);
+			assert.strictEqual(reply?.canUpdateBranch, false);
+		});
+
 		it('reports that the branch is up to date after a successful update', async function () {
 			const url = 'https://github.com/aaa/bbb.git';
 			const remote = new GitHubRemote('origin', url, new Protocol(url), GitHubServerType.GitHubDotCom);

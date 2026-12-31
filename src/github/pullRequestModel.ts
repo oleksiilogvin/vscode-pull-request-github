@@ -67,6 +67,7 @@ import {
 	PullRequestChecks,
 	PullRequestMergeability,
 	PullRequestMergeabilityResult,
+	PullRequestReviewOutcome,
 	PullRequestReviewRequirement,
 	PullRequestStack,
 	ReadyForReview,
@@ -202,6 +203,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	public onDidChangeChangesSinceReview = this._onDidChangeChangesSinceReview.event;
 
 	private _hasComments: boolean;
+	private _canBypassRules: boolean | undefined;
 	private _comments: readonly IComment[] | undefined;
 
 	// Whether the pull request is currently checked out locally
@@ -485,22 +487,18 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 		Logger.debug(`Merging PR: ${this.number} method: ${method} for user: "${email}" - enter`, PullRequestModel.ID);
 		const { mutate, schema } = await this.githubRepository.ensure();
 
-		const workingDirectorySHA = repository.state.HEAD?.commit;
-		let expectedHeadOid: string | undefined = this.head?.sha;
-
 		if (this.isActive) {
-			// We're on the branch of the pr being merged.
-			expectedHeadOid = workingDirectorySHA;
-			const localChangesWarning = await this.confirmLocalChanges(repository);
-			if (localChangesWarning) {
-				return { merged: false, message: localChangesWarning };
+			const unpushedWarning = await this.confirmUnpushedCommits(repository);
+			if (unpushedWarning) {
+				return { merged: false, message: unpushedWarning };
 			}
 		}
 		const input: MergePullRequestInput = {
 			pullRequestId: this.graphNodeId,
 			commitHeadline: title,
 			commitBody: description,
-			expectedHeadOid,
+			// GitHub merges what was pushed, so a checkout that is behind or has changes does not matter.
+			expectedHeadOid: this.head?.sha,
 			authorEmail: email,
 			mergeMethod:
 				(method?.toUpperCase() ??
@@ -530,14 +528,14 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 				this._telemetry.sendTelemetryErrorEvent('pr.merge.failure');
 				const graphQLErrors = e.graphQLErrors as GraphQLError[] | undefined;
 				if (graphQLErrors?.length && graphQLErrors.find(error => error.type === GraphQLErrorType.Unprocessable && error.message?.includes('Head branch was modified'))) {
-					return { merged: false, message: vscode.l10n.t('Head branch was modified. Pull, review, then try again.') };
+					return { merged: false, message: vscode.l10n.t('Head branch was modified. Refresh, review, then try again.') };
 				} else {
 					throw e;
 				}
 			});
 	}
 
-	private async confirmLocalChanges(repository: Repository): Promise<string | undefined> {
+	private async confirmUnpushedCommits(repository: Repository): Promise<string | undefined> {
 		const localHead = repository.state.HEAD;
 		if (!localHead) {
 			throw new Error('The checked out pull request branch has no HEAD commit.');
@@ -553,13 +551,6 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			)) === undefined) {
 				return vscode.l10n.t('unpushed changes');
 			}
-		}
-		if (repository.state.workingTreeChanges.length > 0 && (await vscode.window.showWarningMessage(
-			vscode.l10n.t('You have uncommitted changes on this pull request branch.\n\n Would you like to proceed anyway?'),
-			{ modal: true },
-			vscode.l10n.t('Yes'),
-		)) === undefined) {
-			return vscode.l10n.t('uncommitted changes');
 		}
 		return;
 	}
@@ -592,7 +583,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			.filter(entry => entry.position <= top.position && entry.state === GithubItemStateEnum.Open)
 			.map(entry => entry.number === this.number ? this : entry.number === upTo ? target : this.githubRepository.getExistingPullRequestModel(entry.number))
 			.find(model => model?.isActive);
-		if (checkedOut && await checkedOut.confirmLocalChanges(repository)) {
+		if (checkedOut && await checkedOut.confirmUnpushedCommits(repository)) {
 			return 'cancelled';
 		}
 
@@ -1419,6 +1410,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			return true;
 		} catch (e) {
 			Logger.error(`Updating branch using GraphQL UpdatePullRequestBranch mutation failed: ${e}`, GitHubRepository.ID);
+			void vscode.window.showErrorMessage(vscode.l10n.t('Unable to update the branch. {0}', formatError(e)));
 			return false;
 		}
 	}
@@ -1763,7 +1755,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	/**
 	 * Get the status checks of the pull request, those for the last commit.
 	 */
-	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null]> {
+	async getStatusChecks(): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?]> {
 		return this.githubRepository.getStatusChecks(this.number);
 	}
 
@@ -2106,7 +2098,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	): Promise<void> {
 		let headUri, baseUri: vscode.Uri;
 		const isSubmoduleChange = change instanceof InMemFileChange && !!change.submoduleChange;
-		const isActivePullRequest = !isSubmoduleChange && pullRequestModel.equals(folderManager.activePullRequest);
+		const isActivePullRequest = !isSubmoduleChange && await folderManager.canReviewLocalFiles(pullRequestModel);
 		if (!isSubmoduleChange && !isActivePullRequest && !this.canResolvePRUris(folderManager, pullRequestModel)) {
 			// Added and deleted files are read as empty on the side where they don't exist.
 			const headCommit = this.prepareGitHubCommitDiff(pullRequestModel);
@@ -2235,7 +2227,7 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 	}
 
 	public static async getChangeModels(folderManager: FolderRepositoryManager, pullRequestModel: PullRequestModel): Promise<(RemoteFileChangeModel | InMemFileChangeModel)[]> {
-		const isCurrentPR = folderManager.activePullRequest?.number === pullRequestModel.number;
+		const isCurrentPR = await folderManager.canReviewLocalFiles(pullRequestModel);
 		const changes = pullRequestModel.fileChanges.size > 0 ? pullRequestModel.fileChanges.values() : await pullRequestModel.getFileChangesInfo(folderManager.repository);
 		const changeModels: (RemoteFileChangeModel | InMemFileChangeModel)[] = [];
 		for (const change of changes) {
@@ -2348,6 +2340,14 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 		return !!this.item.allowAutoMerge;
 	}
 
+	/**
+	 * Whether the viewer can merge without meeting the rules of the base branch. Only loaded with the mergeability, so it
+	 * is kept apart from the item, which is replaced whenever the pull request is refreshed.
+	 */
+	get canBypassRules(): boolean | undefined {
+		return this._canBypassRules;
+	}
+
 	get mergeCommitMeta(): { title: string; description: string } | undefined {
 		return this.item.mergeCommitMeta;
 	}
@@ -2407,12 +2407,13 @@ export class PullRequestModel extends IssueModel<PullRequest> implements IPullRe
 			if (viewerCanEnableAutoMerge !== undefined || viewerCanDisableAutoMerge !== undefined) {
 				this.item.allowAutoMerge = !!viewerCanEnableAutoMerge || !!viewerCanDisableAutoMerge;
 			}
+			this._canBypassRules = data.repository?.pullRequest.viewerCanMergeAsAdmin ?? this._canBypassRules;
 			this.conflicts = data.repository?.pullRequest.mergeRequirements?.conditions.find(condition => condition.__typename === 'PullRequestMergeConflictStateCondition')?.conflicts;
 			this.update(this.item);
 			if (previousMergeability !== mergeability) {
 				this._onDidChange.fire({ mergeability: true });
 			}
-			return { mergeability, conflicts: this.conflicts, allowAutoMerge: this.allowAutoMerge };
+			return { mergeability, conflicts: this.conflicts, allowAutoMerge: this.allowAutoMerge, canBypassRules: this._canBypassRules };
 		} catch (e) {
 			Logger.error(`Unable to fetch PR Mergeability: ${e}`, PullRequestModel.ID);
 			return { mergeability: PullRequestMergeability.Unknown };

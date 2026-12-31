@@ -386,15 +386,15 @@ function getBranchStatus(pr: PullRequest): BranchStatusInfo {
 				state: 'warning',
 				heading: 'Branch is out of date',
 				detail: <>This branch doesn't have the latest commits from {base}.</>,
-				mergeCommitAction: canMergeCommit ? 'Update with Merge Commit' : undefined,
+				mergeCommitAction: canMergeCommit ? 'Update Branch' : undefined,
 				offerStackUpdate: canUpdateStack,
 			};
 		case PullRequestMergeability.NotMergeable:
 			return {
 				state: isWaitingForRequirements(pr) ? 'warning' : 'failure',
 				heading: 'Branch protection rules not met',
-				detail: <>The rules for {base} must be met before merging.{canMergeCommit ? <> This branch is also behind {base}.</> : null}</>,
-				mergeCommitAction: canMergeCommit ? 'Update with Merge Commit' : undefined,
+				detail: <>The rules for {base} must be met before merging.</>,
+				mergeCommitAction: canMergeCommit ? 'Update Branch' : undefined,
 				offerStackUpdate: canUpdateStack,
 			};
 		case PullRequestMergeability.Mergeable:
@@ -403,7 +403,7 @@ function getBranchStatus(pr: PullRequest): BranchStatusInfo {
 					state: 'info',
 					heading: <>Branch is behind {base}</>,
 					detail: 'No conflicts, and updating isn\'t required to merge.',
-					mergeCommitAction: 'Update with Merge Commit',
+					mergeCommitAction: 'Update Branch',
 					offerStackUpdate: false,
 				};
 			}
@@ -435,12 +435,23 @@ const BranchStatus = ({ pr, stackActions }: { pr: PullRequest; stackActions: Sta
 		: mergeCommitAction
 			? <button className="secondary" onClick={update} disabled={busy}>{busy ? progress : mergeCommitAction}</button>
 			: undefined;
+	if (action && !offerStackUpdate && pr.mergeable === PullRequestMergeability.NotMergeable) {
+		// Updating the branch doesn't meet the rules, so like on GitHub it has a row of its own.
+		return <>
+			<StatusRow state={state} heading={heading} detail={detail} />
+			<StatusRow
+				state="warning"
+				heading="Branch is out of date"
+				detail={<>Merge the latest changes from <BaseBranch pr={pr} /> into this branch.</>}
+				action={action}
+			/>
+		</>;
+	}
 	return <StatusRow state={state} heading={heading} detail={detail} action={action} />;
 };
 
 /**
  * The sidebar's status of the branch, with the actions that merge the pull request below it in the same item of the section.
- * Unlike the editor, the sidebar only offers to update the branch to resolve conflicts.
  */
 const SimpleMergeStatusAndActions = ({ pr, stackActions }: { pr: PullRequest; stackActions: StackActions }) => {
 	const { updateBranch } = useContext(PullRequestContext);
@@ -467,8 +478,11 @@ const SimpleMergeStatusAndActions = ({ pr, stackActions }: { pr: PullRequest; st
 	let button: React.ReactNode = null;
 	if (canUpdatePullRequestStack(pr) && (pr.mergeable === PullRequestMergeability.Conflict || stackHasConflicts)) {
 		button = <StackUpdateButton pr={pr} actions={stackActions} />;
-	} else if (pr.mergeable === PullRequestMergeability.Conflict && pr.canUpdateBranch && !pr.stack && isStackMembershipKnown(pr) && !pr.stackLoadError) {
-		button = <button className="secondary" onClick={() => run(updateBranch)} disabled={busy}>{busy ? 'Resolving Conflicts...' : 'Resolve Conflicts'}</button>;
+	} else if (pr.canUpdateBranch && !pr.stack && isStackMembershipKnown(pr) && !pr.stackLoadError) {
+		const [label, progress] = pr.mergeable === PullRequestMergeability.Conflict
+			? ['Resolve Conflicts', 'Resolving Conflicts...']
+			: ['Update Branch', 'Updating...'];
+		button = <button className="secondary" onClick={() => run(updateBranch)} disabled={busy}>{busy ? progress : label}</button>;
 	}
 	return (
 		<div>
@@ -613,10 +627,13 @@ function usePolledMergeability(pr: PullRequest): PullRequestMergeability {
 			return;
 		}
 		const handle = setInterval(async () => {
-			const { mergeability: newMergeability, allowAutoMerge } = await checkMergeability();
+			const { mergeability: newMergeability, allowAutoMerge, canBypassRules } = await checkMergeability();
 			setMergeability(newMergeability);
-			if (allowAutoMerge !== undefined) {
-				updatePR({ allowAutoMerge });
+			if (allowAutoMerge !== undefined || canBypassRules !== undefined) {
+				updatePR({
+					...(allowAutoMerge === undefined ? {} : { allowAutoMerge }),
+					...(canBypassRules === undefined ? {} : { canBypassRules }),
+				});
 			}
 		}, 3000);
 		return () => clearInterval(handle);
@@ -817,7 +834,14 @@ function getMergeMethodMenuContext(pr: PullRequest, mergeNow: boolean): string {
 	} satisfies MergeMethodMenuContext);
 }
 
-export const Merge = (pr: PullRequest) => {
+/** The merge button's label for each method when merging bypasses the rules of the base branch. */
+const BYPASS_BUTTON_LABELS: Record<MergeMethod, string> = {
+	merge: 'Bypass Rules and Merge',
+	squash: 'Bypass Rules and Merge (Squash)',
+	rebase: 'Bypass Rules and Merge (Rebase)',
+};
+
+export const Merge = ({ bypassRules = false, ...pr }: PullRequest & { bypassRules?: boolean }) => {
 	const [selectedMethod, selectMethod] = useState<MergeMethod | null>(null);
 
 	useEffect(() => {
@@ -828,7 +852,8 @@ export const Merge = (pr: PullRequest) => {
 		};
 	}, []);
 
-	if (pr.mergeQueueMethod) {
+	// Bypassing the rules merges right away, rather than through the merge queue that the rules require.
+	if (pr.mergeQueueMethod && !bypassRules) {
 		return (
 			<div className="automerge-section merge-actions">
 				<EnqueueButton />
@@ -837,23 +862,52 @@ export const Merge = (pr: PullRequest) => {
 	}
 
 	if (selectedMethod) {
-		return <ConfirmMerge pr={pr} method={selectedMethod} cancel={() => selectMethod(null)} />;
+		return <ConfirmMerge pr={pr} method={selectedMethod} bypassRules={bypassRules} cancel={() => selectMethod(null)} />;
 	}
 
 	const defaultMethod = getDefaultMergeMethod(pr);
+	const labels = bypassRules ? BYPASS_BUTTON_LABELS : MERGE_BUTTON_LABELS;
 	return (
 		<div className="automerge-section merge-actions">
 			<ContextDropdown
 				optionsContext={() => getMergeMethodMenuContext(pr, false)}
 				defaultAction={() => selectMethod(defaultMethod)}
-				defaultOptionLabel={() => MERGE_BUTTON_LABELS[defaultMethod]}
+				defaultOptionLabel={() => labels[defaultMethod]}
 				defaultOptionValue={() => defaultMethod}
 				optionsTitle='Choose Merge Method'
 				hasSingleAction={getAvailableMergeMethods(pr).length < 2}
 				spreadable={false}
+				isSecondary={bypassRules}
 			/>
 		</div>
 	);
+};
+
+/** Whether only the rules of the base branch keep the pull request from being merged, and the user can bypass them. */
+function canMergeByBypassingRules(pr: PullRequest): boolean {
+	return !!pr.canBypassRules && pr.hasWritePermission && !pr.isDraft && !pr.stack && !pr.mergeQueueEntry
+		&& (pr.mergeable === PullRequestMergeability.NotMergeable || pr.mergeable === PullRequestMergeability.Behind);
+}
+
+/**
+ * Offers to merge without waiting for requirements to be met. It is only chosen from the start when the user's settings
+ * say so, and replaces the actions that wait for the requirements while it is chosen.
+ */
+const BypassRules = ({ pr, children }: { pr: PullRequest; children: React.ReactNode }) => {
+	// Auto-merge that is already enabled stays in view, so that it isn't overlooked.
+	const [bypass, setBypass] = useState(!!pr.bypassRulesByDefault && !pr.autoMerge);
+	return <>
+		{bypass ? null : children}
+		<div className="automerge-section bypass-rules-section">
+			<div className="automerge-checkbox-wrapper checkbox-wrapper">
+				<input id="bypass-rules-checkbox" type="checkbox" checked={bypass} onChange={event => setBypass(event.target.checked)} />
+			</div>
+			<label className="automerge-checkbox-label bypass-rules-label" htmlFor="bypass-rules-checkbox">
+				Merge without waiting for requirements to be met (bypass rules)
+			</label>
+		</div>
+		{bypass ? <Merge {...pr} bypassRules={true} /> : null}
+	</>;
 };
 
 /** Whether the user can merge the pull request, or add it to the merge queue, right away. */
@@ -978,7 +1032,7 @@ export const PrActions = ({ pr, isSimple }: { pr: PullRequest; isSimple: boolean
 		return isSimple ? <MergeSimple {...pr} /> : <Merge {...pr} />;
 	} else if (!pr.stack && !isSimple && hasWritePermission && !pr.mergeQueueEntry) {
 		const ctx = useContext(PullRequestContext);
-		return (
+		const autoMerge = (
 			<AutoMerge
 				updateState={(params: Partial<{ autoMerge: boolean; autoMergeMethod: MergeMethod }>) => {
 					return ctx.updateAutoMerge(params);
@@ -988,6 +1042,7 @@ export const PrActions = ({ pr, isSimple }: { pr: PullRequest; isSimple: boolean
 				defaultMergeMethod={pr.autoMergeMethod ?? pr.defaultMergeMethod}
 			/>
 		);
+		return canMergeByBypassingRules(pr) ? <BypassRules key={pr.url} pr={pr}>{autoMerge}</BypassRules> : autoMerge;
 	} else if (pr.mergeQueueEntry) {
 		return <QueuedToMerge mergeQueueEntry={pr.mergeQueueEntry} />;
 	}
@@ -1207,7 +1262,7 @@ export const DeleteBranch = (pr: PullRequest) => {
 	}
 };
 
-function ConfirmMerge({ pr, method, cancel }: { pr: PullRequest; method: MergeMethod; cancel: () => void }) {
+function ConfirmMerge({ pr, method, bypassRules, cancel }: { pr: PullRequest; method: MergeMethod; bypassRules: boolean; cancel: () => void }) {
 	const { merge, updatePR, changeEmail } = useContext(PullRequestContext);
 	const [pending, run] = usePendingAction<'merge' | 'changeEmail'>();
 	const isBusy = !!pending;
@@ -1244,7 +1299,7 @@ function ConfirmMerge({ pr, method, cancel }: { pr: PullRequest; method: MergeMe
 				<div className="form-actions" id={method === 'rebase' ? 'rebase-actions' : ''}>
 					<button type="button" className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button>
 					<button disabled={isBusy} type="submit" id="confirm-merge">
-						{pending === 'merge' ? 'Merging...' : `${method === 'rebase' ? 'Confirm ' : ''}${MERGE_METHODS[method]}`}
+						{pending === 'merge' ? 'Merging...' : bypassRules ? BYPASS_BUTTON_LABELS[method] : `${method === 'rebase' ? 'Confirm ' : ''}${MERGE_METHODS[method]}`}
 					</button>
 				</div>
 			</form>

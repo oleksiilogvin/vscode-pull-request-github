@@ -48,7 +48,7 @@ import type { RepositoriesManager } from './repositoriesManager';
 import { addressCommentsInSession, fixChecksInSession } from './sessionPrompts';
 import { getStackRecommendation, StackRecommendation } from './stackRecommendation';
 import { getIssueOrURLExpression, getPullRequestBranchLabels, parseIssueExpressionOutput, parseReviewers, processDiffLinks, processPermalinks } from './utils';
-import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeBaseReply, ChangeReviewersReply, CreateRecommendedStackArgs, DeleteReviewResult, MergeArguments, MergeMethodMenuContext, MergeResult, PullRequest, PullRequestPreview, ReadyForReviewAndMergeContext, ReadyForReviewContext, ReviewCommentContext, ReviewType, SubmitReviewArgs, UnresolvedIdentity, UnstackAllResult, UpdateStackAutoMergeArgs } from './views';
+import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeBaseReply, ChangeReviewersReply, CreateRecommendedStackArgs, DeleteReviewResult, MergeArguments, MergeMethodMenuContext, MergeResult, PostQuickCommentArgs, PullRequest, PullRequestPreview, QuickComment, ReadyForReviewAndMergeContext, ReadyForReviewContext, ReviewCommentContext, ReviewType, SubmitReviewArgs, UnresolvedIdentity, UnstackAllResult, UpdateStackAutoMergeArgs } from './views';
 import { debounce } from '../common/async';
 import { COPILOT_ACCOUNTS, IComment } from '../common/comment';
 import { COPILOT_REVIEWER, COPILOT_REVIEWER_ACCOUNT, COPILOT_SWE_AGENT, copilotEventToStatus, CopilotPRStatus, mostRecentCopilotEvent } from '../common/copilot';
@@ -56,7 +56,7 @@ import { commands, contexts } from '../common/executeCommands';
 import { openWithDefaultExternalOpener } from '../common/externalUri';
 import { disposeAll } from '../common/lifecycle';
 import Logger from '../common/logger';
-import { CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE } from '../common/settingKeys';
+import { BYPASS_RULES_BY_DEFAULT, CHECKOUT_DEFAULT_BRANCH, CHECKOUT_PULL_REQUEST_BASE_BRANCH, DEFAULT_MERGE_METHOD, EXPERIMENTAL_OVERVIEW_TABS, POST_DONE, PR_SETTINGS_NAMESPACE, QUICK_COMMENTS } from '../common/settingKeys';
 import { ITelemetry } from '../common/telemetry';
 import { EventType, ReviewEvent, SessionLinkInfo, TimelineEvent } from '../common/timelineEvent';
 import { toOpenIssueWebviewUri, toOpenPullRequestWebviewUri } from '../common/uri';
@@ -509,16 +509,20 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 	 * Keeps the webview's merge status and "update branch" offer current when the model changes after the panel loaded,
 	 * since moving the base branch does not change the PR's update time that the panel polls.
 	 */
-	private async refreshBranchStatus(baseOrHeadChanged: boolean): Promise<void> {
+	private async refreshBranchStatus(baseOrHeadChanged: boolean, onlyIfChanged: boolean = false): Promise<void> {
 		const item = this._item;
 		const updateSequence = this._updateSequence;
 		// Before the initial comparison finishes, only a base or head change can make its result stale.
 		const compareWithBase = baseOrHeadChanged || this._isBranchUpToDateWithBase !== undefined;
-		const branchStatusSequence = compareWithBase ? ++this._branchStatusSequence : this._branchStatusSequence;
+		// A comparison that may publish nothing must not replace one that will.
+		const branchStatusSequence = compareWithBase && !onlyIfChanged ? ++this._branchStatusSequence : this._branchStatusSequence;
 		try {
 			if (compareWithBase) {
 				const isBranchUpToDateWithBase = await this._folderRepositoryManager.isHeadUpToDateWithBase(item);
 				if (this.isDisposed || item !== this._item || updateSequence !== this._updateSequence || branchStatusSequence !== this._branchStatusSequence) {
+					return;
+				}
+				if (onlyIfChanged && isBranchUpToDateWithBase === this._isBranchUpToDateWithBase) {
 					return;
 				}
 				this._isBranchUpToDateWithBase = isBranchUpToDateWithBase;
@@ -529,11 +533,18 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				pullrequest: {
 					mergeable: item.item.mergeable ?? PullRequestMergeability.Unknown,
 					allowAutoMerge: item.allowAutoMerge,
+					canBypassRules: item.canBypassRules,
 					...(isBranchUpToDateWithBase === undefined ? {} : { canUpdateBranch: this.getCanUpdateBranch(isBranchUpToDateWithBase) }),
 				} satisfies Partial<PullRequest>,
 			});
 		} catch (error) {
 			Logger.error(`Failed to refresh branch status: ${formatError(error)}`, PullRequestOverviewPanel.ID);
+		}
+	}
+
+	protected override async onDidPollWithoutUpdates(): Promise<void> {
+		if (this._item.isOpen) {
+			await this.refreshBranchStatus(true, true);
 		}
 	}
 
@@ -627,7 +638,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 			const mergeMethodsAvailability = repositoryAccess!.mergeMethodsAvailability;
 
-			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability);
+			const defaultMergeMethod = getDefaultMergeMethod(mergeMethodsAvailability, repositoryAccess!.allowedMergeMethods);
 			this._existingReviewers = parseReviewers([], timelineEvents, pullRequest.author);
 			const reviewState = this.getCurrentUserReviewState(this._existingReviewers, currentUser);
 
@@ -688,6 +699,9 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				hasReviewDraft: pullRequest.hasPendingReview,
 				autoMerge: pullRequest.autoMerge,
 				allowAutoMerge: pullRequest.allowAutoMerge,
+				canBypassRules: pullRequest.canBypassRules,
+				bypassRulesByDefault: vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<boolean>(BYPASS_RULES_BY_DEFAULT, false),
+				quickComments: vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<QuickComment[]>(QUICK_COMMENTS, []),
 				autoMergeMethod: pullRequest.autoMergeMethod,
 				mergeQueueMethod: undefined,
 				mergeQueueEntry: pullRequest.mergeQueueEntry,
@@ -793,6 +807,7 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 							mergeable: mergeability.mergeability,
 							// The pull request can be older than its merge state, which decides whether auto-merge can be enabled.
 							...(mergeability.allowAutoMerge === undefined ? {} : { allowAutoMerge: mergeability.allowAutoMerge }),
+							...(mergeability.canBypassRules === undefined ? {} : { canBypassRules: mergeability.canBypassRules }),
 						} : {}),
 						reviewers,
 						hasReviewDraft,
@@ -1145,6 +1160,8 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 				return this.fixChecksInSession(message);
 			case 'pr.address-comments-in-session':
 				return this.addressCommentsInSession(message);
+			case 'pr.post-quick-comment':
+				return this.postQuickComment(message);
 			case 'pr.approve-workflow-runs':
 				return this.approveWorkflowRuns(message);
 			case 'pr.openCommitChanges':
@@ -1369,6 +1386,23 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 			Logger.error(`Address comments in session failed: ${formatError(e)}`, PullRequestOverviewPanel.ID);
 			vscode.window.showErrorMessage(vscode.l10n.t('Unable to address the comments in the session: {0}', formatError(e)));
 		}
+		return this._replyMessage(message, {});
+	}
+
+	/**
+	 * Posts a comment on the pull request itself. Submitting a review with the comment instead would not reach the bots that
+	 * only listen to comments, and would also submit the pending review comments.
+	 */
+	private async postQuickComment(message: IRequestMessage<PostQuickCommentArgs>): Promise<void> {
+		try {
+			await this._item.createIssueComment(message.args.body);
+		} catch (e) {
+			Logger.error(`Posting a quick comment failed: ${formatError(e)}`, PullRequestOverviewPanel.ID);
+			vscode.window.showErrorMessage(vscode.l10n.t('Posting the comment failed. {0}', formatError(e)));
+			return this._replyMessage(message, {});
+		}
+		// Replying last keeps the button disabled until the comment is shown, so that it isn't posted twice.
+		await this.refreshTimeline();
 		return this._replyMessage(message, {});
 	}
 
@@ -2084,13 +2118,18 @@ export class PullRequestOverviewPanel extends IssueOverviewPanel<PullRequestMode
 
 export function getDefaultMergeMethod(
 	methodsAvailability: MergeMethodsAvailability,
+	allowedMergeMethods?: MergeMethod[],
 ): MergeMethod {
+	const methods: MergeMethod[] = ['merge', 'squash', 'rebase'];
+	const allowed = methods.filter(method => methodsAvailability[method] && (!allowedMergeMethods || allowedMergeMethods.includes(method)));
 	const userPreferred = vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE).get<MergeMethod>(DEFAULT_MERGE_METHOD);
 	// Use default merge method specified by user if it is available
-	if (userPreferred && methodsAvailability.hasOwnProperty(userPreferred) && methodsAvailability[userPreferred]) {
+	if (userPreferred && allowed.includes(userPreferred)) {
 		return userPreferred;
 	}
-	const methods: MergeMethod[] = ['merge', 'squash', 'rebase'];
+	if (allowed.length) {
+		return allowed[0];
+	}
 	// GitHub requires to have at least one merge method to be enabled; use first available as default
 	return methods.find(method => methodsAvailability[method])!;
 }

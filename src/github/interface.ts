@@ -9,6 +9,8 @@ export enum PRType {
 	Query,
 	All,
 	LocalPullRequest,
+	/** The open pull requests that the viewer has not approved, including their own. */
+	NotApprovedByViewer,
 }
 
 export enum ReviewEventEnum {
@@ -78,6 +80,8 @@ export interface PullRequestMergeabilityResult {
 	conflicts?: string[];
 	/** Whether the viewer can enable or disable auto-merge, which changes with the merge state. */
 	allowAutoMerge?: boolean;
+	/** Whether the viewer can merge without meeting the rules of the base branch. */
+	canBypassRules?: boolean;
 }
 
 export function getUpdatableStackEntries(stack: PullRequestStack): PullRequestStack['pullRequests'] | undefined {
@@ -133,6 +137,17 @@ export enum MergeQueueState {
 	Mergeable,
 	Queued,
 	Unmergeable
+}
+
+/** Whether reviewers approved a pull request or requested changes, whether or not the rules of its base branch require a review. */
+export type PullRequestReviewDecision = 'approved' | 'changesRequested';
+
+export interface PullRequestReviewOutcome {
+	decision: PullRequestReviewDecision | undefined;
+	/** Whether the viewer has not approved the pull request, which is always so for their own. */
+	awaitsViewerApproval: boolean;
+	/** Whether a pull request of someone else has new commits, or comments or reviews by others, since the viewer's latest review. */
+	updatedSinceViewerReview: boolean;
 }
 
 export interface ReviewState {
@@ -445,6 +460,8 @@ export interface StackAutoMerge {
 export type RepoAccessAndMergeMethods = {
 	hasWritePermission: boolean;
 	mergeMethodsAvailability: MergeMethodsAvailability;
+	/** The merge methods that the rules of the base branch, or the setting for the head branch, allow, when they restrict them. */
+	allowedMergeMethods?: MergeMethod[];
 	viewerCanAutoMerge: boolean;
 };
 

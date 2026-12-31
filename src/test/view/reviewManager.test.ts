@@ -9,6 +9,8 @@ import * as vscode from 'vscode';
 import type { Branch } from '../../api/api';
 import { GitApiImpl } from '../../api/api1';
 import { GitHubServerType } from '../../common/authentication';
+import { parsePatch } from '../../common/diffHunk';
+import { GitChangeType, InMemFileChange } from '../../common/file';
 import { Protocol } from '../../common/protocol';
 import { GitHubRemote } from '../../common/remote';
 import { ITelemetry } from '../../common/telemetry';
@@ -458,6 +460,49 @@ describe('ReviewManager polling', function () {
 			closedPullRequest.dispose();
 			openPullRequest.dispose();
 			githubRepository.dispose();
+		});
+
+		it('shows the pull request version of files until the checkout has the pull request head', async function () {
+			const pr = openPullRequest;
+			const change = new InMemFileChange('base', GitChangeType.RENAME, 'src/new.ts', 'src/old.ts', '@@ -1 +1 @@\n-old\n+new', parsePatch('@@ -1 +1 @@\n-old\n+new'), '', undefined);
+			sinon.stub(pr, 'getFileChangesInfo').resolves([change]);
+			sinon.stub(pr, 'initializeReviewThreadCacheAndReviewComments').resolves();
+			sinon.stub(pr, 'initializePullRequestFileViewState').resolves();
+			const registration = () => new vscode.Disposable(() => { });
+			const commentsHandler = {
+				registerCommentingRangeProvider: sinon.stub().callsFake(registration),
+				registerCommentController: sinon.stub().callsFake(registration),
+				unregisterCommentController: sinon.stub(),
+			};
+			sinon.stub(githubRepository, 'ensureCommentsController').resolves();
+			githubRepository.commentsHandler = commentsHandler as unknown as typeof githubRepository.commentsHandler;
+			sinon.stub(repository, 'show').resolves('old');
+			await repository.createBranch('dev', true, 'local');
+			const getMergeBase = sinon.stub(repository, 'getMergeBase').resolves('local');
+			manager.activePullRequest = pr;
+			const internal = reviewManager as unknown as {
+				initializePullRequestData(pullRequest: PullRequestModel): Promise<void>;
+				_pullRequestDocumentComments?: vscode.Disposable;
+				_usesLocalFiles?: boolean;
+			};
+
+			await internal.initializePullRequestData(pr);
+			let [node] = reviewManager.reviewModel.localFileChanges;
+			assert.deepStrictEqual([node.changeModel.parentFilePath, node.changeModel.filePath].map(uri => uri.scheme), ['pr', 'pr']);
+			assert.ok(node.changeModel.parentFilePath.path.endsWith('/src/old.ts'));
+			assert.ok(node.changeModel.filePath.path.endsWith('/src/new.ts'));
+			assert.strictEqual(node.localUri.scheme, 'file');
+			assert.strictEqual(internal._usesLocalFiles, false);
+			assert.ok(commentsHandler.registerCommentController.calledOnce);
+			const { ranges } = await commentsHandler.registerCommentingRangeProvider.firstCall.args[1].provideCommentingRanges({ uri: node.changeModel.filePath });
+			assert.strictEqual(ranges.length, 1);
+
+			getMergeBase.resolves(pr.head!.sha);
+			await internal.initializePullRequestData(pr);
+			[node] = reviewManager.reviewModel.localFileChanges;
+			assert.deepStrictEqual([node.changeModel.parentFilePath, node.changeModel.filePath].map(uri => uri.scheme), ['review', 'file']);
+			assert.strictEqual(internal._usesLocalFiles, true);
+			assert.strictEqual(internal._pullRequestDocumentComments, undefined);
 		});
 
 		it('does not associate a worktree branch with a pull request for the branch it tracks', async function () {

@@ -262,11 +262,11 @@ export const OverviewPreview = (preview: OverviewItemPreview | PullRequest) => {
 
 const Main = ({ pr, showStatusChecks }: { pr: PullRequest; showStatusChecks: boolean }) => (
 	<div id="main">
+		{showStatusChecks ? <StatusChecksSection pr={pr} isSimple={false} /> : null}
 		<div id="description">
 			<CommentView isPRDescription comment={pr} />
 		</div>
-		<Timeline events={pr.events} isIssue={pr.isIssue} />
-		{showStatusChecks ? <StatusChecksSection pr={pr} isSimple={false} /> : null}
 		<AddComment {...pr} />
+		<Timeline events={pr.events} isIssue={pr.isIssue} />
 	</div>
 );

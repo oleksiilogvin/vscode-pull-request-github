@@ -12,7 +12,7 @@ import { CloseResult, DescriptionResult, OpenCommitChangesArgs, OpenLocalFileArg
 import { IComment } from '../../src/common/comment';
 import { EventType, ReviewEvent, SessionLinkInfo, TimelineEvent } from '../../src/common/timelineEvent';
 import { IProjectItem, MergeMethod, PullRequestCheckStatus, PullRequestMergeabilityResult, ReadyForReview, StackAutoMerge } from '../../src/github/interface';
-import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeAssigneesReply, ChangeBaseReply, ConvertToDraftReply, CreateRecommendedStackArgs, DeleteCommentReply, DeleteReviewResult, FileUploadCompletedMessage, MergeArguments, MergeResult, MergeStackArgs, OpenCheckDetailsArgs, OverviewItemPreview, ProjectItemsReply, PullRequest, ReadyForReviewReply, ReviewType, StackMergeResult, SubmitReviewArgs, SubmitReviewReply, UnstackAllResult, UpdateStackAutoMergeArgs, UpdateStackResult, UploadFilesReply } from '../../src/github/views';
+import { ApproveWorkflowRunsArgs, ApproveWorkflowRunsReply, CancelCodingAgentReply, ChangeAssigneesReply, ChangeBaseReply, ConvertToDraftReply, CreateRecommendedStackArgs, DeleteCommentReply, DeleteReviewResult, FileUploadCompletedMessage, MergeArguments, MergeResult, MergeStackArgs, OpenCheckDetailsArgs, OverviewItemPreview, PostQuickCommentArgs, ProjectItemsReply, PullRequest, ReadyForReviewReply, ReviewType, StackMergeResult, SubmitReviewArgs, SubmitReviewReply, UnstackAllResult, UpdateStackAutoMergeArgs, UpdateStackResult, UploadFilesReply } from '../../src/github/views';
 
 /**
  * Encode a {@linkcode Uint8Array} as a base64 string. Uses fixed-size chunks to
@@ -564,6 +564,10 @@ export class PRContext {
 	public fixChecksInSession = () => this.postMessage({ command: 'pr.fix-checks-in-session' });
 
 	public addressCommentsInSession = () => this.postMessage({ command: 'pr.address-comments-in-session' });
+
+	/** Posts a comment right away, and leaves the comment that is being typed and the pending review as they are. */
+	public postQuickComment = (body: string): Promise<void> =>
+		this.postMessage({ command: 'pr.post-quick-comment', args: { body } satisfies PostQuickCommentArgs });
 
 	public approveWorkflowRuns = async (workflowRunIds: number[]) => {
 		const result: ApproveWorkflowRunsReply = await this.postMessage({ command: 'pr.approve-workflow-runs', args: { workflowRunIds } satisfies ApproveWorkflowRunsArgs });

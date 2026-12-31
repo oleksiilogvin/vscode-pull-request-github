@@ -10,9 +10,13 @@ import type { Repository } from '../api/api';
 import { GitErrorCodes } from '../api/api1';
 import { throttle } from '../common/async';
 import Logger from '../common/logger';
+import { isProposedApiUnavailable } from '../common/proposedApi';
 import { Protocol, ProtocolType } from '../common/protocol';
 import { Schemes } from '../common/uri';
 import { formatError } from '../common/utils';
+
+const SESSION_TRUST_CAPACITY = 100;
+const sessionTrustedForks = new Set<string>();
 
 function isRepository(repo: Protocol | undefined): boolean {
 	if (!repo?.host || !repo.url || repo.type === ProtocolType.Local || repo.type === ProtocolType.OTHER) {
@@ -56,10 +60,37 @@ async function requestForkTrust(head: Protocol, number: number): Promise<boolean
 			message: vscode.l10n.t('Code from `{0}` may run in your workspace. Trusting this fork applies to all its branches and pull requests, not just pull request #{1}.', source, number),
 		}) === true;
 	} catch (error) {
+		if (isProposedApiUnavailable(error)) {
+			return confirmForkForSession(head, source, number);
+		}
 		Logger.error(`Failed to request fork trust: ${formatError(error)}`, 'PullRequestTrust');
 		vscode.window.showErrorMessage(vscode.l10n.t('Unable to verify trust for {0}: {1}', source, formatError(error)));
 		return false;
 	}
+}
+
+async function confirmForkForSession(head: Protocol, source: string, number: number): Promise<boolean> {
+	const fork = forkUri(head).toString();
+	if (sessionTrustedForks.has(fork)) {
+		return true;
+	}
+	const trust = vscode.l10n.t('Trust Fork for This Session');
+	const choice = await vscode.window.showWarningMessage(
+		vscode.l10n.t('Do you trust the code from {0}?', source),
+		{
+			modal: true,
+			detail: vscode.l10n.t('Code from this fork may run in your workspace. Trusting it applies to all its branches and pull requests, not just pull request #{0}, until this window is closed or reloaded.', number),
+		},
+		trust,
+	);
+	if (choice !== trust) {
+		return false;
+	}
+	if (sessionTrustedForks.size >= SESSION_TRUST_CAPACITY) {
+		sessionTrustedForks.delete(sessionTrustedForks.values().next().value!);
+	}
+	sessionTrustedForks.add(fork);
+	return true;
 }
 
 /** Background updates must never prompt to trust a fork. */
@@ -88,6 +119,9 @@ async function readTrust(uri: vscode.Uri): Promise<boolean | undefined> {
 	try {
 		return await vscode.workspace.isResourceTrusted(uri);
 	} catch (error) {
+		if (isProposedApiUnavailable(error)) {
+			return sessionTrustedForks.has(uri.toString()) || undefined;
+		}
 		Logger.error(`Failed to read fork trust: ${formatError(error)}`, 'PullRequestTrust');
 		return undefined;
 	}
@@ -144,6 +178,9 @@ export function watchForkTrust(pr: PullRequestModel, repository: Repository): vs
 	try {
 		listener = vscode.workspace.onDidChangeWorkspaceTrustedFolders(checkTrust);
 	} catch (error) {
+		if (isProposedApiUnavailable(error)) {
+			return;
+		}
 		Logger.error(`Failed to watch fork trust: ${formatError(error)}`, 'PullRequestTrust');
 		vscode.window.showErrorMessage(vscode.l10n.t('Unable to monitor trust for {0}: {1}', head.nameWithOwner, formatError(error)));
 		return;

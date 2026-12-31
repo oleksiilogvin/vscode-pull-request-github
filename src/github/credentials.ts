@@ -17,6 +17,7 @@ import { commands } from '../common/executeCommands';
 import { Disposable } from '../common/lifecycle';
 import Logger from '../common/logger';
 import * as PersistentState from '../common/persistentState';
+import { isProposedApiUnavailable } from '../common/proposedApi';
 import { ITelemetry } from '../common/telemetry';
 import { formatError, isObject } from '../common/utils';
 import { EXTENSION_ID } from '../constants';
@@ -53,6 +54,21 @@ export function hasAccountChanged(currentAccountId: string | undefined, newSessi
 	return currentAccountId !== newSession?.account.id;
 }
 
+async function getAuthenticationSession(
+	providerId: string,
+	scopes: readonly string[],
+	options: vscode.AuthenticationGetSessionOptions,
+): Promise<vscode.AuthenticationSession | undefined> {
+	try {
+		return await vscode.authentication.getSession(providerId, scopes, options);
+	} catch (error) {
+		if (!options.authorizationServer || !isProposedApiUnavailable(error)) {
+			throw error;
+		}
+		return vscode.authentication.getSession(providerId, scopes, { ...options, authorizationServer: undefined });
+	}
+}
+
 function sessionAccountOptions(session: vscode.AuthenticationSession): vscode.AuthenticationGetSessionOptions {
 	return {
 		account: session.account,
@@ -73,7 +89,7 @@ function isSameSession(first: vscode.AuthenticationSession | undefined, second: 
 
 export async function findExistingSession(
 	authProviderId: AuthProvider,
-	getSession: AuthenticationSessionGetter = (providerId, scopes, options) => vscode.authentication.getSession(providerId, scopes, options),
+	getSession: AuthenticationSessionGetter = getAuthenticationSession,
 ): Promise<ExistingSession | undefined> {
 	// Establish the preferred account across all scopes before looking for its best session.
 	// A scope-specific lookup can otherwise fall back to the only account with those scopes.
@@ -733,7 +749,7 @@ export class CredentialStore extends Disposable {
 				return { session: existingSession.session, isNew: false, scopes: existingSession.scopes };
 			}
 
-			const session = await vscode.authentication.getSession(authProviderId, requireScopes ? scopes : SCOPES_OLD, getAuthSessionOptions);
+			const session = await getAuthenticationSession(authProviderId, requireScopes ? scopes : SCOPES_OLD, getAuthSessionOptions);
 			return { session, isNew: !!session, scopes: requireScopes ? scopes : SCOPES_OLD };
 		} catch (error) {
 			if (authProviderId === AuthProvider.githubEnterprise && error instanceof Error

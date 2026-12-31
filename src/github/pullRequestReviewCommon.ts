@@ -287,8 +287,9 @@ export namespace PullRequestReviewCommon {
 			return ctx.replyMessage(message, {});
 		}
 
-		// Working tree/index checks only apply when the PR is checked out
-		if (ctx.item.isActive && (ctx.folderRepositoryManager.repository.state.workingTreeChanges.length > 0 || ctx.folderRepositoryManager.repository.state.indexChanges.length > 0)) {
+		// Working tree/index checks only apply when the branch is updated in the checkout rather than on GitHub
+		const updatesCheckout = ctx.item.isActive && (hasConflicts || ctx.item.githubRepository.remote.isEnterprise);
+		if (updatesCheckout && (ctx.folderRepositoryManager.repository.state.workingTreeChanges.length > 0 || ctx.folderRepositoryManager.repository.state.indexChanges.length > 0)) {
 			await vscode.window.showErrorMessage(vscode.l10n.t('The pull request branch cannot be updated when there are changed files in the working tree or index. Stash or commit all change and then try again.'), { modal: true });
 			return ctx.replyMessage(message, {});
 		}

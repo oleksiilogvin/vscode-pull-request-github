@@ -59,6 +59,8 @@ import {
 	PullRequest,
 	PullRequestChecks,
 	PullRequestCheckStatus,
+	PullRequestReviewDecision,
+	PullRequestReviewOutcome,
 	PullRequestReviewRequirement,
 	RepoAccessAndMergeMethods,
 	StackablePullRequest,
@@ -755,6 +757,27 @@ export class GitHubRepository extends Disposable {
 			},
 			viewerCanAutoMerge: false
 		};
+	}
+
+	/** The merge methods that every rule for pull requests into the branch allows, or `undefined` when the rules don't restrict them. */
+	async getMergeMethodsAllowedByRules(branch: string): Promise<MergeMethod[] | undefined> {
+		try {
+			const { octokit, remote } = await this.ensure();
+			const { data } = await octokit.call(() => octokit.api.request('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
+				owner: remote.owner,
+				repo: remote.repositoryName,
+				branch,
+				per_page: 100,
+			}));
+			const restrictions = (data as { type: string; parameters?: { allowed_merge_methods?: MergeMethod[] } }[])
+				.flatMap(rule => rule.type === 'pull_request' && rule.parameters?.allowed_merge_methods ? [rule.parameters.allowed_merge_methods] : []);
+			return restrictions.length
+				? restrictions.reduce((allowed, methods) => allowed.filter(method => methods.includes(method)))
+				: undefined;
+		} catch (e) {
+			Logger.warn(`Fetching the merge methods that the rules of ${branch} allow failed: ${e}`, this.id);
+			return undefined;
+		}
 	}
 
 	private _branchHasMergeQueue: Map<string, MergeMethod> = new Map();
@@ -2509,7 +2532,7 @@ export class GitHubRepository extends Disposable {
 	 * This method should go in PullRequestModel, but because of the status checks bug we want to track `_useFallbackChecks` at a repo level.
 	 */
 	private _useFallbackChecks: boolean = false;
-	async getStatusChecks(number: number): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null]> {
+	async getStatusChecks(number: number): Promise<[PullRequestChecks | null, PullRequestReviewRequirement | null, PullRequestReviewOutcome?]> {
 		Logger.debug('Get Status Checks - enter', this.id);
 
 		const { query, remote, schema } = await this.ensure();
@@ -2674,8 +2697,29 @@ export class GitHubRepository extends Disposable {
 			}
 		}
 
+		// Unlike the latest reviews, these leave out comments, which do not withdraw an earlier approval.
+		const opinions = result.data.repository.pullRequest.latestOpinionatedReviews?.nodes ?? [];
+		const decision: PullRequestReviewDecision | undefined = opinions.some(review => review.state === 'CHANGES_REQUESTED')
+			? 'changesRequested'
+			: opinions.some(review => review.state === 'APPROVED') ? 'approved' : undefined;
+		const awaitsViewerApproval = !opinions.some(review => review.state === 'APPROVED' && review.viewerDidAuthor);
+
 		Logger.debug('Get Status Checks - done', this.id);
-		return [checks.statuses.length ? checks : null, reviewRequirement];
+		return [checks.statuses.length ? checks : null, reviewRequirement, { decision, awaitsViewerApproval, updatedSinceViewerReview: this.isUpdatedSinceViewerReview(result.data.repository.pullRequest) }];
+	}
+
+	private isUpdatedSinceViewerReview({ viewerDidAuthor, headRefOid, viewerLatestReview, recentComments, recentReviews }: NonNullable<GetChecksResponse['repository']>['pullRequest']): boolean {
+		// A review that is not submitted yet has no date.
+		if (viewerDidAuthor || !viewerLatestReview?.submittedAt) {
+			return false;
+		}
+		if (viewerLatestReview.commit?.oid !== headRefOid) {
+			return true;
+		}
+		const reviewedAt = Date.parse(viewerLatestReview.submittedAt);
+		const isNew = (date: string | null) => !!date && Date.parse(date) > reviewedAt;
+		return !!recentComments?.nodes.some(comment => !comment.viewerDidAuthor && isNew(comment.createdAt))
+			|| !!recentReviews?.nodes.some(review => !review.viewerDidAuthor && isNew(review.submittedAt));
 	}
 
 	mapStateAsCheckState(state: string | null | undefined): CheckState {

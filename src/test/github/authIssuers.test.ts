@@ -387,6 +387,23 @@ describe('authIssuers', function () {
 		assert.strictEqual(await repo.canGetProjectsNow(), true);
 	});
 
+	it('looks up sessions by account alone when the editor does not allow the issuer API', async function () {
+		const original = session('https://github.com/login/oauth', { scopes: additionalScopes });
+		selected.set(AuthProvider.github, original);
+		getSession.callsFake((provider: string, _scopes: readonly string[], options: vscode.AuthenticationGetSessionOptions = {}) => {
+			if (options.authorizationServer) {
+				throw new Error(`Extension 'GitHub.vscode-pull-request-github' CANNOT use API proposal: authIssuers.`);
+			}
+			return Promise.resolve(selected.get(provider));
+		});
+
+		await store.create({ silent: true });
+
+		assert.strictEqual(store.getHub(AuthProvider.github)?.session, original);
+		assert.ok(getSession.getCalls().some(call => call.args[2]?.account?.id === original.account.id && !call.args[2].authorizationServer));
+		assert.ok(showError.notCalled);
+	});
+
 	it('preserves public environment-token authentication', async function () {
 		process.env.GITHUB_OAUTH_TOKEN = 'public-test-token';
 		await store.create({ silent: true });

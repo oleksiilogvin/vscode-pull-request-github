@@ -320,6 +320,23 @@ describe('Active pull request stack changes', function () {
 		assert.strictEqual(provider.messages.length, 0);
 	});
 
+	it('offers to update the branch only when it is behind its base', async function () {
+		model.item.viewerCanUpdate = true;
+		const upToDate = sinon.stub(folderManager, 'isHeadUpToDateWithBase');
+		for (const [comparison, expected] of [[false, true], [true, false], [undefined, false]] as const) {
+			if (comparison === undefined) {
+				upToDate.rejects(new Error('socket hang up'));
+			} else {
+				upToDate.resolves(comparison);
+			}
+			provider.messages.length = 0;
+			await provider.updatePullRequest(model);
+			await settleUpdates();
+			const initialized = provider.messages.find(message => message.command === 'pr.initialize');
+			assert.strictEqual(initialized?.pullrequest?.canUpdateBranch, expected);
+		}
+	});
+
 	describe('Update stack', function () {
 		const behind: PullRequestStack = { ...stack, needsUpdate: true };
 		const conflicting: PullRequestStack = {

@@ -155,10 +155,12 @@ function consolidateEvents(events: TimelineEvent[]): DisplayedTimelineEvent[] {
 	return consolidated;
 }
 
+/** Shows the events with the most recent one at the top, as GitHub does. */
 export const Timeline = ({ events, isIssue }: { events: TimelineEvent[], isIssue: boolean }) => {
-	const consolidatedEvents = consolidateEvents(events);
+	// Consolidating relies on the events being in the order they happened, so they are only reversed after it.
+	const newestFirst = consolidateEvents(events).reverse();
 
-	return <>{consolidatedEvents.map(event => {
+	return <>{newestFirst.map(event => {
 		switch (event.event) {
 			case EventType.Committed:
 				return <CommitEventView key={`commit${event.id}`} {...event} />;

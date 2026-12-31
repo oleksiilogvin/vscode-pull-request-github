@@ -146,7 +146,11 @@ export class PullRequestCommentController extends CommentControllerBase implemen
 		const threadsByPath = groupBy(reviewThreads, thread => thread.path);
 		const currentUser = await this._folderRepoManager.getCurrentUser();
 		for (const document of documents) {
-			const { fileName, isBase } = fromPRUri(document.uri)!;
+			const params = fromPRUri(document.uri);
+			if (!params) {
+				continue;
+			}
+			const { fileName, isBase } = params;
 			const cacheKey = this.getCommentThreadCacheKey(fileName, isBase);
 			if (this._commentThreadCache[cacheKey]) {
 				continue;

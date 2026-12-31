@@ -113,6 +113,51 @@ describe('PullRequestModel', function () {
 		assert.strictEqual(open.state, GithubItemStateEnum.Merged);
 	});
 
+	describe('merge', function () {
+		let model: PullRequestModel;
+		let repository: MockRepository;
+		let mutate: SinonStub;
+		let warning: SinonStub;
+
+		beforeEach(async function () {
+			model = new PullRequestModel(credentials, telemetry, repo, remote, convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().number(794).build(), repo));
+			model.isActive = true;
+			repository = new MockRepository();
+			mutate = sinon.stub().resolves({ data: { mergePullRequest: { pullRequest: { timelineItems: { nodes: [] } } } } });
+			sinon.stub(repo, 'ensure').resolves(Object.assign(Object.create(repo), { mutate }));
+			sinon.stub(model, 'getCopilotTimelineEvents').resolves([]);
+			warning = sinon.stub(vscode.window, 'showWarningMessage').resolves(undefined);
+		});
+
+		const checkOut = (commit: string | undefined, ahead: number, behind: number) => {
+			sinon.stub(repository, 'state').get(() => ({
+				HEAD: { type: 0, name: 'develop', commit, ahead, behind },
+				workingTreeChanges: [{ uri: vscode.Uri.file('/repo/.tmp/notes'), status: Status.UNTRACKED }],
+			}));
+		};
+
+		it('merges what is on GitHub from a checkout that is behind and has uncommitted changes', async function () {
+			checkOut('older-commit', 0, 3);
+
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, true);
+
+			assert.strictEqual(warning.called, false);
+			assert.strictEqual(mutate.firstCall.args[0].variables.input.expectedHeadOid, model.head!.sha);
+		});
+
+		it('still asks about commits that are not pushed, which the merge would leave out', async function () {
+			checkOut('local-commit', 2, 0);
+
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, false);
+			assert(warning.calledOnce);
+			assert.strictEqual(mutate.called, false);
+
+			warning.resolves('Yes');
+			assert.strictEqual((await model.merge(repository, 'Title', '', 'merge')).merged, true);
+			assert.strictEqual(mutate.firstCall.args[0].variables.input.expectedHeadOid, model.head!.sha);
+		});
+	});
+
 	it('emits specific changes when head commits or mergeability change', function () {
 		const pr = new PullRequestBuilder().number(794).build();
 		const model = repo.createOrUpdatePullRequestModel(convertRESTPullRequestToRawPullRequest(pr, repo));
@@ -215,6 +260,25 @@ describe('PullRequestModel', function () {
 
 		assert.strictEqual(result.allowAutoMerge, true);
 		assert.strictEqual(model.allowAutoMerge, true);
+	});
+
+	it('keeps whether the rules can be bypassed when the pull request is refreshed', async function () {
+		const item = convertRESTPullRequestToRawPullRequest(new PullRequestBuilder().number(794).build(), repo);
+		const model = repo.createOrUpdatePullRequestModel(item);
+		assert.strictEqual(model.canBypassRules, undefined);
+		repo.queryProvider.expectGraphQLQuery({
+			query: queries.PullRequestMergeability,
+			variables: { owner: 'github', name: 'test', number: 794 },
+		}, {
+			data: { repository: { pullRequest: { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', viewerCanMergeAsAdmin: true } } },
+			loading: false, stale: false, networkStatus: NetworkStatus.ready,
+		});
+
+		const result = await model.getMergeability();
+		model.update({ ...item });
+
+		assert.strictEqual(result.canBypassRules, true);
+		assert.strictEqual(model.canBypassRules, true);
 	});
 
 	it('skips the timeline items that the activity query does not select', async function () {
@@ -833,15 +897,13 @@ describe('PullRequestModel', function () {
 					assert(getPullRequest.notCalled);
 				});
 
-				it('asks about local changes when a pull request above is the one checked out', async function () {
+				it('asks about unpushed commits when a pull request above is the one checked out', async function () {
 					const model = createModel();
 					const top = createTopModel();
 					top.isActive = true;
 					sinon.stub(repo, 'getPullRequest').resolves(top);
 					const repository = new MockRepository();
-					repository.state.workingTreeChanges.push({
-						uri: vscode.Uri.file('/root/file'), originalUri: vscode.Uri.file('/root/file'), renameUri: undefined, status: Status.MODIFIED,
-					});
+					sinon.stub(repository, 'state').get(() => ({ HEAD: { type: 0, name: 'top', commit: 'local-commit', ahead: 1, behind: 0 } }));
 					const warning = sinon.stub(vscode.window, 'showWarningMessage').resolves(undefined);
 
 					assert.strictEqual(await model.mergeStack(repository, wholeStack, 'squash', 'direct_merge', 795), 'cancelled');
@@ -1725,6 +1787,30 @@ describe('PullRequestModel', function () {
 				}
 				assert.deepStrictEqual(contents, [`${reviewedCommit}:/src/file.ts`, `${headCommit}:/src/file.ts`]);
 			});
+
+			for (const upToDate of [false, true]) {
+				it(`opens a renamed file from ${upToDate ? 'disk when the checkout is up to date' : 'the pull request when the checkout is behind'}`, async function () {
+					addLocalRepository(remote.remoteName);
+					const pr = new PullRequestBuilder().head(head => head.sha(headCommit)).build();
+					const model = new PullRequestModel(credentials, telemetry, repo, remote, convertRESTPullRequestToRawPullRequest(pr, repo));
+					Object.assign(localManager.repository.state.HEAD!, { commit: 'local' });
+					sinon.stub(localManager.repository, 'getMergeBase').resolves(upToDate ? headCommit : 'local');
+					localManager.activePullRequest = model;
+					const change = new InMemFileChange(reviewedCommit, GitChangeType.RENAME, 'src/new.ts', 'src/old.ts', '@@ -1 +1 @@\n-old\n+new', undefined, '', undefined);
+					model.fileChanges.set(change.fileName, change);
+					model.mergeBase = reviewedCommit;
+					const executeCommand = sinon.stub(vscode.commands, 'executeCommand').resolves();
+
+					await PullRequestModel.openDiff(localManager, model, change, 'new.ts');
+
+					const [, baseUri, headUri] = executeCommand.firstCall.args;
+					const [changeModel] = await PullRequestModel.getChangeModels(localManager, model);
+					for (const [base, head] of [[baseUri, headUri], [changeModel.parentFilePath, changeModel.filePath]]) {
+						assert.deepStrictEqual([base.scheme, head.scheme], upToDate ? [Schemes.Review, Schemes.File] : [Schemes.Pr, Schemes.Pr]);
+						assert.ok(head.path.endsWith('/src/new.ts'));
+					}
+				});
+			}
 
 			it('keeps opening pull request documents when the repository has the pull request remote', async function () {
 				addLocalRepository(remote.remoteName);

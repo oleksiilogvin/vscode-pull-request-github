@@ -32,6 +32,10 @@ export class PullRequestChangesTreeDataProvider extends Disposable implements vs
 		return this._view;
 	}
 
+	public getRepositoryChangesNode(pullRequestManager: FolderRepositoryManager): RepositoryChangesNode | undefined {
+		return this._pullRequestManagerMap.get(pullRequestManager);
+	}
+
 	constructor(private _git: GitApiImpl, private _reposManager: RepositoriesManager) {
 		super();
 		this._view = this._register(vscode.window.createTreeView('prStatus:github', {

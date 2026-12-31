@@ -61,6 +61,7 @@ describe('Submodule changes', function () {
 		folderManager = {
 			repository,
 			activePullRequest: pr,
+			canReviewLocalFiles: async () => true,
 			findRepo: () => pr.githubRepository,
 			setFileViewedContext: () => { },
 			telemetry: { sendTelemetryEvent: () => { } },

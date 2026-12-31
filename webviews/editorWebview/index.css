@@ -753,6 +753,20 @@ button.input-box {
 	justify-content: flex-end;
 }
 
+#status-checks .automerge-section + .bypass-rules-section,
+#status-checks .bypass-rules-section + .merge-actions {
+	padding-top: 0;
+}
+
+.bypass-rules-section + .merge-actions {
+	justify-content: flex-start;
+}
+
+.bypass-rules-label {
+	color: var(--vscode-errorForeground);
+	cursor: pointer;
+}
+
 /* Confirming a stack merge asks on a line of its own, so the button that confirms it starts where the merge button was rather than after the question. */
 #status-checks .stack-merge > p {
 	flex-basis: 100%;
@@ -1389,6 +1403,29 @@ small-button {
 	display: flex;
 	font-size: 11px;
 	padding: 0 5px;
+}
+
+/* Whether the pull request is approved, next to the button to approve it. */
+.review-decision {
+	display: flex;
+	align-items: center;
+	align-self: center;
+	gap: 4px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.review-decision.approved {
+	color: var(--vscode-issues-open);
+	font-weight: 600;
+}
+
+.review-decision.changes-requested {
+	color: var(--vscode-errorForeground);
+	font-weight: 600;
+}
+
+.review-decision .icon svg path {
+	fill: currentColor;
 }
 
 .header-actions {

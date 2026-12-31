@@ -407,7 +407,12 @@ export class GitFileChangeNode extends FileChangeNode implements vscode.TreeItem
 	 * The local version of the file. Submodules have no file content, so their pointer document is used instead.
 	 */
 	get localUri(): vscode.Uri {
-		return this.changeModel.submoduleChange ? this.changeModel.filePath : this.resourceUri;
+		if (this.changeModel.submoduleChange) {
+			return this.changeModel.filePath;
+		}
+		return this.resourceUri.scheme === Schemes.Pr
+			? this.pullRequestManager.repository.rootUri.with({ path: this.resourceUri.path })
+			: this.resourceUri;
 	}
 
 	private async alternateCommand(): Promise<vscode.Command> {

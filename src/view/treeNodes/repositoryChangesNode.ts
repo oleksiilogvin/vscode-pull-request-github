@@ -19,6 +19,10 @@ import { compareIgnoreCase } from '../../common/utils';
 
 export class RepositoryChangesNode extends TreeNode implements vscode.TreeItem {
 	private _filesCategoryNode?: FilesCategoryNode;
+
+	public get filesCategoryNode(): FilesCategoryNode | undefined {
+		return this._filesCategoryNode;
+	}
 	private _commitsCategoryNode?: CommitsNode;
 	public command?: vscode.Command;
 	public contextValue?: string;

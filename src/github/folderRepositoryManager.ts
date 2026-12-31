@@ -51,6 +51,7 @@ import {
 	DISABLE_AI_FEATURES,
 	GIT,
 	GITHUB_ENTERPRISE,
+	MERGE_COMMIT_BRANCHES,
 	POST_DONE,
 	PR_SETTINGS_NAMESPACE,
 	PULL_BEFORE_CHECKOUT,
@@ -397,6 +398,24 @@ export class FolderRepositoryManager extends Disposable {
 		this._activePullRequest = pullRequest;
 		this._activePullRequestBranch = pullRequest ? this.repository.state.HEAD?.name : undefined;
 		this._onDidChangeActivePullRequest.fire({ old: oldPR, new: pullRequest });
+	}
+
+	public async isHeadInCheckout(pullRequest: PullRequestModel): Promise<boolean> {
+		const checkedOut = this.repository.state.HEAD?.commit;
+		const head = pullRequest.head?.sha;
+		if (!checkedOut || !head || checkedOut === head) {
+			return true;
+		}
+		try {
+			return await this.repository.getMergeBase(checkedOut, head) === head;
+		} catch (e) {
+			Logger.debug(`The head of pull request #${pullRequest.number} is not available locally: ${formatError(e)}`, this.id);
+			return false;
+		}
+	}
+
+	public async canReviewLocalFiles(pullRequest: PullRequestModel): Promise<boolean> {
+		return pullRequest.equals(this.activePullRequest) && await this.isHeadInCheckout(pullRequest);
 	}
 
 	private disposeForkTrustWatcher(): void {
@@ -2524,11 +2543,37 @@ export class FolderRepositoryManager extends Disposable {
 		return branch;
 	}
 
+	private isMergeCommitBranch(branch: string | undefined): boolean {
+		const patterns = vscode.workspace.getConfiguration(PR_SETTINGS_NAMESPACE, this.repository.rootUri).get<string[]>(MERGE_COMMIT_BRANCHES, []);
+		return !!branch && patterns.some(pattern =>
+			new RegExp(`^${pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(branch));
+	}
+
 	async getPullRequestRepositoryAccessAndMergeMethods(
 		issue: IssueModel,
 	): Promise<RepoAccessAndMergeMethods> {
-		const mergeOptions = await issue.githubRepository.getRepoAccessAndMergeMethods();
-		return mergeOptions;
+		const needsMergeCommit = issue instanceof PullRequestModel && issue.isOpen && this.isMergeCommitBranch(issue.head?.ref);
+		const [mergeOptions, allowedMergeMethods] = await Promise.all([
+			issue.githubRepository.getRepoAccessAndMergeMethods(),
+			issue instanceof PullRequestModel && issue.isOpen && !needsMergeCommit ? issue.githubRepository.getMergeMethodsAllowedByRules(issue.base.ref) : undefined,
+		]);
+		if (needsMergeCommit && mergeOptions.mergeMethodsAvailability.merge) {
+			return { ...mergeOptions, mergeMethodsAvailability: { merge: true, squash: false, rebase: false }, allowedMergeMethods: ['merge'] };
+		}
+		if (!allowedMergeMethods) {
+			return mergeOptions;
+		}
+		const { merge, squash, rebase } = mergeOptions.mergeMethodsAvailability;
+		const mergeMethodsAvailability = {
+			// Stays available, because merging a release back into a branch that only allows squashing needs a merge commit,
+			// which those who can bypass the rules can create.
+			merge,
+			squash: squash && allowedMergeMethods.includes('squash'),
+			rebase: rebase && allowedMergeMethods.includes('rebase'),
+		};
+		return Object.values(mergeMethodsAvailability).some(available => available)
+			? { ...mergeOptions, mergeMethodsAvailability, allowedMergeMethods }
+			: mergeOptions;
 	}
 
 	async mergeQueueMethodForBranch(branch: string, owner: string, repoName: string): Promise<MergeMethod | undefined> {
@@ -2849,7 +2894,8 @@ export class FolderRepositoryManager extends Disposable {
 				{ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating branch...') },
 				async () => {
 					const success = await pullRequest.updateBranchWithGraphQL();
-					if (success && pullRequest.isActive && await this.canPullActivePullRequest(pullRequest)) {
+					const { workingTreeChanges, indexChanges } = this.repository.state;
+					if (success && pullRequest.isActive && !workingTreeChanges.length && !indexChanges.length && await this.canPullActivePullRequest(pullRequest)) {
 						await this.repository.pull();
 					}
 					return success;
